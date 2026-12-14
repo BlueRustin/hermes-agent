@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { separateGluedReasoningBlocks } from '@/lib/reasoning-blocks'
+import { hasReadableReasoning, reasoningDisplayText, separateGluedReasoningBlocks } from '@/lib/reasoning-blocks'
 
 describe('separateGluedReasoningBlocks', () => {
   it('splits heading-onto-heading parts (the `****` run)', () => {
@@ -82,5 +82,14 @@ describe('separateGluedReasoningBlocks', () => {
     const separated = '**第一个部分**\n\n**第二个部分**'
 
     expect(separateGluedReasoningBlocks(separated)).toBe(separated)
+  })
+})
+
+describe('opaque thought signature stripping', () => {
+  it('strips dot-separated encrypted rt1.0 tokens so they never surface as Thoughts', () => {
+    const token = 'rt1.0.r10gOG8H71CRx9KC9HVwRozQYRQRFS07T3DshVjmj7l8BgbovOoTv8XJ8CR4Qshd1b.Y6r3DWVXMkFvgRxu7gl.PVI+lg2SSA1jfDddCtR=='
+
+    expect(reasoningDisplayText(token).trim()).toBe('')
+    expect(hasReadableReasoning(token)).toBe(false)
   })
 })

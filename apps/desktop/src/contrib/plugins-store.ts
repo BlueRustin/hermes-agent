@@ -101,12 +101,26 @@ interface PluginHandle {
 /** Loader-owned lifecycle handles, keyed by plugin id. */
 const handles = new Map<string, PluginHandle>()
 
+/** Unified agent packages reported as enabled on the backend; kept so a disk
+ *  desktop half discovered slightly after `plugins.list` still auto-enables
+ *  respecting explicit user disable decisions (`keepUserChoice`). */
+const enabledBackendPackages = new Set<string>()
+
 /** Publish/refresh a plugin's record + its activate/deactivate handles. */
 export function publishPlugin(record: PluginRecord, handle?: PluginHandle): void {
   $pluginRecords.set({ ...$pluginRecords.get(), [record.id]: record })
 
   if (handle) {
     handles.set(record.id, handle)
+  }
+
+  if (
+    record.status === 'disabled' &&
+    record.packageName &&
+    enabledBackendPackages.has(record.packageName) &&
+    !(record.id in $pluginDecisions.get())
+  ) {
+    void setPluginEnabled(record.id, true)
   }
 }
 
@@ -130,6 +144,10 @@ export function dropPlugin(id: string): void {
  *  half on too instead of leaving a second switch to find. *keepUserChoice*
  *  leaves a half the user explicitly switched off alone. */
 export async function enablePackageDesktopHalf(packageName: string, { keepUserChoice = false } = {}): Promise<void> {
+  if (keepUserChoice) {
+    enabledBackendPackages.add(packageName)
+  }
+
   await enableDesktopPlugins(record => record.packageName === packageName, keepUserChoice)
 }
 

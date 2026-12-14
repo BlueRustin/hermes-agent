@@ -595,7 +595,8 @@ export default {
           // arrives as the right edge's vertical tab and takes no width off the
           // chat until the user opens it.
           defaultCollapsed: true,
-          width: '250px'
+          minWidth: '236px',
+          width: '260px'
         },
         render: () => <RoutinesPane />
       })

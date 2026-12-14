@@ -21,14 +21,10 @@ export const composerInputBacking = cn(
 /** The composer surface's hairline ring. Plugin composers (Bot Mode rooms) wear it too,
  *  so every input surface in the app reads as the same composer. */
 export const composerSurfaceRing =
-  'border border-[color-mix(in_srgb,var(--dt-composer-ring)_calc(18%*var(--composer-ring-strength)),var(--dt-input))]'
+  'border border-[color-mix(in_srgb,var(--dt-composer-ring)_calc(24%*var(--composer-ring-strength)),var(--ui-stroke-tertiary))] shadow-[0_2px_14px_-4px_rgb(0_0_0/0.35)]'
 
-/** Backdrop treatment for non-input composer chrome. Harmless when the fill
- *  goes opaque (drawer open) — nothing shows through to blur. */
-export const composerSurfaceGlass = cn(
-  'backdrop-blur-[0.75rem] backdrop-saturate-[1.12] [-webkit-backdrop-filter:blur(0.75rem)_saturate(1.12)]',
-  composerFillTransition
-)
+/** Crisp elevated surface without expensive per-frame backdrop blur re-sampling. */
+export const composerSurfaceGlass = cn('bg-(--dt-popover)', composerFillTransition)
 
 const composerDockEdge = (edge: 'bottom' | 'top') =>
   cn('border border-border/65', edge === 'top' ? 'rounded-t-2xl border-b-0' : 'rounded-b-2xl border-t-0')
@@ -65,10 +61,10 @@ export const composerPanelCard = cn(
  * state.
  */
 export const composerFloatingPill = cn(
-  'inline-flex h-(--composer-control-size) shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5',
-  'border border-border/65 bg-(--composer-fill) backdrop-blur-[0.75rem] [-webkit-backdrop-filter:blur(0.75rem)]',
-  'text-xs font-normal text-(--ui-text-secondary) transition-colors',
-  'hover:bg-(--chrome-action-hover) hover:text-foreground'
+  'inline-flex h-(--composer-control-size) shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3',
+  'border border-(--ui-stroke-secondary) bg-(--composer-fill)',
+  'text-xs font-normal text-(--ui-text-secondary) transition-[background-color,color,border-color] duration-150',
+  'hover:border-(--ui-stroke-primary) hover:bg-(--chrome-action-hover) hover:text-foreground'
 )
 
 /**

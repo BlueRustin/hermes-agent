@@ -53,6 +53,8 @@ const STRAY_CLOSE_TAG_RE = new RegExp(
 )
 // Characters and markup that take up a line but paint nothing.
 const INVISIBLE_RE = new RegExp(`[${INVISIBLE_CHARS}]|<!--[\\s\\S]*?-->`, 'g')
+// Opaque encrypted thought-signature blobs (`rt1.0.<base64>`) leaked by some proxies.
+const OPAQUE_THOUGHT_SIG_LINE_RE = /^[ \t]*rt\d+\.\d+\.[A-Za-z0-9+/=_.-]{16,}[ \t]*$/gm
 
 /** Reasoning as the Thought disclosure renders it. Some providers send the `<think>` wrapper inside
  * their reasoning channel; the reasoning is the text between the tags, and leaving them in let the
@@ -62,12 +64,13 @@ export function reasoningDisplayText(text: string): string {
     .replace(CLOSED_BLOCK_RE, '$2')
     .replace(LINE_OPEN_TAG_RE, '$1')
     .replace(STRAY_CLOSE_TAG_RE, '')
+    .replace(OPAQUE_THOUGHT_SIG_LINE_RE, '')
 
   return separateGluedReasoningBlocks(unwrapped.trimStart())
 }
 
 /** Whether a reasoning part has text a reader can see once rendered. A part that is only wrapper
- * tags or zero-width characters must not draw an expandable Thought row. */
+ * tags, encrypted signature tokens, or zero-width characters must not draw an expandable Thought row. */
 export function hasReadableReasoning(text: string): boolean {
   return reasoningDisplayText(text).replace(INVISIBLE_RE, '').trim().length > 0
 }

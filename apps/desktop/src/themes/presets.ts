@@ -28,7 +28,7 @@ import type { DesktopTheme, DesktopThemeTypography } from './types'
 export { EMOJI_FALLBACK, THAI_SANS_FALLBACK } from './font-stacks'
 
 const SYSTEM_SANS =
-  '"Segoe WPC", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", ' +
+  '"Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", ' +
   `${THAI_SANS_FALLBACK}, system-ui, sans-serif, ` +
   EMOJI_FALLBACK
 // Keep the bundled JetBrains Mono first in every mono fallback chain. Several

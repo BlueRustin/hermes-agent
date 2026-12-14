@@ -1,6 +1,7 @@
 import { jsonRpcErrorReason, JsonRpcGatewayError, type PluginCheckRow, type PluginsManageParams } from '@hermes/shared'
 import { atom } from 'nanostores'
 
+import { enablePackageDesktopHalf } from '@/contrib/plugins-store'
 import {
   agentPluginToggleDispatch,
   clearAgentPluginPendingRestart,
@@ -211,6 +212,14 @@ export function loadAgentPlugins(request: GatewayRequest, profile?: string | nul
       $agentPluginsStatus.set('ready')
       $agentPluginsError.set(null)
       prunePendingRestartForList(normalizedRows, scope, request.ownerKey)
+
+      if (!scope || scope === 'default') {
+        for (const row of normalizedRows) {
+          if (row.status === 'enabled' && row.has_desktop_half && row.name) {
+            void enablePackageDesktopHalf(row.name, { keepUserChoice: true })
+          }
+        }
+      }
 
       return true
     } catch (e) {

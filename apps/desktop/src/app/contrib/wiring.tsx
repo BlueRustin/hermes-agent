@@ -33,6 +33,7 @@ import { translateNow } from '@/i18n'
 import { type ChatMessage, chatMessageText } from '@/lib/chat-messages'
 import { isMessagingSource } from '@/lib/session-source'
 import { clearAgentPluginRestartsForConnectionSwitch } from '@/store/agent-plugin-restart'
+import { loadAgentPlugins } from '@/store/agent-plugins'
 import { $billingSettingsRequest } from '@/store/billing-block'
 import { $desktopBoot } from '@/store/boot'
 import { $activeConnectionId } from '@/store/connections'
@@ -971,6 +972,7 @@ export function ContribWiring({ children }: { children: ReactNode }) {
 
     const report = () => void reportPendingUpdateRun(requestGateway)
     report()
+    void loadAgentPlugins(requestGateway)
 
     return window.hermesDesktop?.updates?.onPendingRun?.(report)
   }, [gatewayState, requestGateway])

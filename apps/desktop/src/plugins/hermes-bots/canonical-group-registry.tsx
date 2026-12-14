@@ -5,6 +5,7 @@ import { useEffect, useMemo } from 'react'
 import type { CanonicalGroupMessages } from './canonical-group-locales'
 import { disbandCanonicalGroup, discoverCanonicalGroups, listAllCanonicalRooms, listCanonicalRooms } from './canonical-groups'
 import type { CanonicalGroupBinding, CanonicalGroupRoute, CanonicalRoom, CanonicalRoomMember } from './canonical-groups'
+import { $lastRoster } from './data'
 import { $groupChats, uniqueGroupChatName, updateGroupChat } from './group-chat'
 import { liveGroupChatNames } from './group-membership'
 import { closeGroupChatMainTab } from './group-panes'
@@ -276,19 +277,24 @@ const usePortalShell = 'usePortalShell' in sdk ? sdk.usePortalShell : undefined
  *  shows rooms, never a transport error); a window whose connection has no
  *  registry id cannot bind a room to an authority, so it lists none. */
 export function useGatewayGroupRoomRead(): GatewayGroupRoomRead {
-  // Host-wide only in the redesign, whose sidebar lists every agent's rooms; classic lists the
-  // active profile's, as it always has.
+  // Host-wide in the redesign AND whenever multiple local bots/profiles are on
+  // the roster, so switching active agent profile never hides rooms hosted on
+  // another profile (e.g. Syndicate on default while viewing John).
   const hostWide = usePortalShell?.() ?? false
+  const rosterRows = useValue($lastRoster)
   const connectionId = useValue(host.state.connectionId)
   const profile = useValue(host.state.gatewayProfile)
   const gateway = useValue(host.state.gateway)
   const revision = useValue($canonicalGroupListRevision)
   const disbanded = useValue($disbandedGatewayRooms)
+  const multiLocal = rosterRows.filter(bot => !bot.remoteSource).length > 1 || (Boolean(profile) && profile !== 'default')
+  const readHostWide = hostWide || multiLocal
 
   const { data, refetch } = useQuery({
-    queryKey: [...ROOMS_KEY, connectionId, profile, hostWide],
+    queryKey: readHostWide ? [...ROOMS_KEY, connectionId, 'host-wide'] : [...ROOMS_KEY, connectionId, profile, false],
     enabled: Boolean(connectionId && profile) && gateway === 'open',
-    queryFn: () => listGatewayGroupRooms({ connectionId: connectionId!, profile }, hostWide),
+    placeholderData: previous => previous,
+    queryFn: () => listGatewayGroupRooms({ connectionId: connectionId!, profile }, readHostWide),
     refetchInterval: 10_000,
     retry: false,
     // Always stale, so the socket reopening (boot, reconnect, wake) re-reads at once.

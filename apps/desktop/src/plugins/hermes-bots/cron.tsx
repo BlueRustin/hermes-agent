@@ -543,8 +543,8 @@ export function RoutineRow({ job, onOpen, owner }: RoutineRowProps) {
       // ellipsized (#91623). The chain has to be unbroken — one `auto` in it
       // re-pins the whole row.
       className={cn(
-        'group grid min-w-0 gap-1.5 rounded-lg border border-(--ui-stroke-secondary) p-2.5 transition-colors',
-        'hover:border-(--ui-stroke-primary, var(--ui-stroke-secondary))'
+        'group grid min-w-0 gap-2 rounded-xl border border-(--ui-stroke-tertiary,var(--ui-stroke-secondary)) bg-(--ui-control-background,transparent) p-3 transition-colors',
+        'hover:border-(--ui-stroke-primary,var(--ui-stroke-secondary)) hover:bg-(--ui-control-hover-background)'
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -562,41 +562,44 @@ export function RoutineRow({ job, onOpen, owner }: RoutineRowProps) {
             aria-hidden
             className={cn('size-1.5 shrink-0 rounded-full', active ? 'bg-(--ui-success)' : 'bg-(--ui-text-quaternary)')}
           />
-          <span className={cn('min-w-0 flex-1 truncate text-xs font-medium', !active && 'text-(--ui-text-tertiary)')}>
+          <span className={cn('min-w-0 flex-1 truncate text-[0.8125rem] font-medium', !active && 'text-(--ui-text-tertiary)')}>
             {routineTitle(job, b.cron)}
           </span>
         </RowButton>
         <Switch
           checked={active}
+          className="shrink-0"
           disabled={busy || legacyUnsafe}
           onCheckedChange={value => act(value ? 'resume' : 'pause')}
         />
-        <Tip label={t.common.delete}>
-          <Button
-            aria-label={t.common.delete}
-            className="opacity-0 transition-opacity group-hover:opacity-100"
-            disabled={busy}
-            onClick={() => act('remove')}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <Codicon name="trash" />
-          </Button>
-        </Tip>
       </div>
       {/* The schedule pill and the next-run label keep their words: when the
           pane can't fit both on one line the next-run label wraps to a second
           line instead of being cut to "next in 4" (#89534). */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-3.5">
-        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-(--ui-stroke-secondary) px-1.5 py-0.5 text-[0.65rem] text-(--ui-text-tertiary)">
-          <Codicon className="text-[0.7rem]" name="calendar" />
-          {scheduleLabel(job.schedule)}
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1 truncate rounded-md border border-(--ui-stroke-tertiary,var(--ui-stroke-secondary)) px-1.5 py-0.5 text-[0.6875rem] text-(--ui-text-tertiary)">
+          <Codicon className="shrink-0 text-[0.7rem]" name="calendar" />
+          <span className="truncate">{scheduleLabel(job.schedule)}</span>
         </span>
-        <span className="ml-auto shrink-0 whitespace-nowrap text-[0.65rem] text-(--ui-text-quaternary)">
-          {active && job.next_run_at
-            ? `${nextRunOverdueMs(job) === null ? c.next : c.overdueSince} ${relativeTime(new Date(job.next_run_at).getTime())}`
-            : c.states.paused}
-        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <span className="whitespace-nowrap text-[0.6875rem] tabular-nums text-(--ui-text-quaternary)">
+            {active && job.next_run_at
+              ? `${nextRunOverdueMs(job) === null ? c.next : c.overdueSince} ${relativeTime(new Date(job.next_run_at).getTime())}`
+              : c.states.paused}
+          </span>
+          <Tip label={t.common.delete}>
+            <Button
+              aria-label={t.common.delete}
+              className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              disabled={busy}
+              onClick={() => act('remove')}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Codicon name="trash" />
+            </Button>
+          </Tip>
+        </div>
       </div>
       {legacyUnsafe ? (
         <div className="rounded-md border border-(--ui-stroke-secondary) px-2 py-1.5 text-[0.65rem] leading-4 text-(--ui-accent)">

@@ -9,7 +9,21 @@ import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
-import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger
+} from '@/components/ui/context-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
 import { GlyphSpinner } from '@/components/ui/glyph-spinner'
 import { KbdGroup } from '@/components/ui/kbd'
 import { SearchField } from '@/components/ui/search-field'
@@ -84,7 +98,9 @@ import {
   $profileScope,
   type AgentProfileRoute,
   ALL_PROFILES,
+  defaultAgentDisplayName,
   messagingTotalsKey,
+  newSessionInProfile,
   normalizeProfileKey
 } from '@/store/profile'
 import { $profileRailVisible } from '@/store/profile-rail-prefs'
@@ -1580,27 +1596,94 @@ export function ChatSidebar({
 
                 // New session + route-backed pages can open in a split —
                 // right-click for the directional "Open in split" submenu.
+                const wrappedButton =
+                  isNewSession || item.route ? (
+                    <ContextMenu>
+                      <ContextMenuTrigger asChild>{button}</ContextMenuTrigger>
+                      <ContextMenuContent aria-label={s.nav[item.id] ?? item.label}>
+                        {isNewSession && multiProfile && (
+                          <>
+                            <ContextMenuLabel className="text-xs text-(--ui-text-tertiary)">
+                              {s.nav[item.id] ?? item.label}
+                            </ContextMenuLabel>
+                            {profiles.map(profile => {
+                              const key = normalizeProfileKey(profile.name)
+
+                              return (
+                                <ContextMenuItem
+                                  key={profile.name}
+                                  onSelect={() => {
+                                    newSessionInProfile(key)
+                                  }}
+                                >
+                                  <Codicon className="mr-1.5" name="hubot" />
+                                  {defaultAgentDisplayName(key)}
+                                </ContextMenuItem>
+                              )
+                            })}
+                            <ContextMenuSeparator />
+                          </>
+                        )}
+                        <SplitSubmenu
+                          kit={CONTEXT_SPLIT_KIT}
+                          label={s.row.openInSplit}
+                          onSplit={dir => {
+                            if (isNewSession) {
+                              onNewSessionSplit(dir)
+                            } else if (item.route) {
+                              openRouteTile(item.route, dir)
+                            }
+                          }}
+                        />
+                      </ContextMenuContent>
+                    </ContextMenu>
+                  ) : (
+                    button
+                  )
+
                 return (
                   <SidebarMenuItem key={item.id}>
-                    {isNewSession || item.route ? (
-                      <ContextMenu>
-                        <ContextMenuTrigger asChild>{button}</ContextMenuTrigger>
-                        <ContextMenuContent aria-label={s.nav[item.id] ?? item.label}>
-                          <SplitSubmenu
-                            kit={CONTEXT_SPLIT_KIT}
-                            label={s.row.openInSplit}
-                            onSplit={dir => {
-                              if (isNewSession) {
-                                onNewSessionSplit(dir)
-                              } else if (item.route) {
-                                openRouteTile(item.route, dir)
-                              }
-                            }}
-                          />
-                        </ContextMenuContent>
-                      </ContextMenu>
+                    {isNewSession && multiProfile ? (
+                      <div className="flex w-full items-center gap-0.5">
+                        <div className="min-w-0 flex-1">{wrappedButton}</div>
+                        <DropdownMenu>
+                          <Tip label={s.profileRail ?? 'New session for agent'}>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                aria-label="New session for agent"
+                                className="h-7 w-6 shrink-0 rounded-md text-(--ui-text-tertiary) hover:bg-(--ui-control-hover-background) hover:text-foreground"
+                                size="icon-xs"
+                                type="button"
+                                variant="ghost"
+                              >
+                                <Codicon name="chevron-down" size="0.75rem" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                          </Tip>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuLabel className="text-xs text-(--ui-text-tertiary)">
+                              {s.nav[item.id] ?? item.label}
+                            </DropdownMenuLabel>
+                            {profiles.map(profile => {
+                              const key = normalizeProfileKey(profile.name)
+
+                              return (
+                                <DropdownMenuItem
+                                  key={profile.name}
+                                  onSelect={() => {
+                                    newSessionInProfile(key)
+                                  }}
+                                >
+                                  <Codicon className="mr-1.5" name="hubot" />
+                                  {defaultAgentDisplayName(key)}
+                                </DropdownMenuItem>
+                              )
+                            })}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     ) : (
-                      button
+                      wrappedButton
                     )}
                   </SidebarMenuItem>
                 )
