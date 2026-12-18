@@ -4,8 +4,8 @@ import { useStore } from '@nanostores/react'
 import { atom, computed } from 'nanostores'
 import type { CSSProperties, ReactElement, PointerEvent as ReactPointerEvent } from 'react'
 
+import { ClassicTabAgentLead } from '@/app/chat/bot-identity'
 import { SessionDraftTitle } from '@/app/chat/session-draft-title'
-import { SessionStatusDot } from '@/app/chat/session-status-dot'
 import { PortalChatTabMark, PortalChatTabStatus } from '@/app/chat/sidebar/portal/portal-live-mark'
 import { PALETTE_AREA, type PaletteContribution, paletteToggle } from '@/app/command-palette/contrib'
 import { closeFilesPane } from '@/app/contrib/close-files-pane'
@@ -82,7 +82,7 @@ import {
 } from '@/store/layout'
 import { $overviewOpen, closeOverviewPane, openOverviewPane, OVERVIEW_PANE_ID } from '@/store/overview-pane'
 import { $portalStatusBarOpen, setPortalStatusBarOpen } from '@/store/portal-status-bar'
-import { $profiles } from '@/store/profile'
+import { $newChatProfile, $profiles } from '@/store/profile'
 import { $profileRailVisible } from '@/store/profile-rail-prefs'
 import { runExportProfileFlow, runImportProfileFlow } from '@/store/profile-share'
 import { $reviewOpen, closeReview, openReviewFor, REVIEW_PANE_ID } from '@/store/review'
@@ -584,7 +584,13 @@ const syncWorkspaceTitle = () => {
           : selected
             ? () => <PortalChatTabMark storedSessionId={selected} />
             : undefined
-        : () => <SessionStatusDot session={stored} storedSessionId={selected} />,
+        : () => (
+            <ClassicTabAgentLead
+              fallbackProfile={$newChatProfile.get()}
+              session={stored}
+              storedSessionId={selected}
+            />
+          ),
       // The spoken twin of that mark: a screen reader hears working /
       // needs-input / unread from the tab itself, not just the sidebar row.
       tabDescription:
@@ -621,6 +627,8 @@ $sessions.listen(syncWorkspaceTitle)
 $cronSessions.listen(syncWorkspaceTitle)
 $messagingSessions.listen(syncWorkspaceTitle)
 $botChatScopes.listen(syncWorkspaceTitle)
+$newChatProfile.listen(syncWorkspaceTitle)
+$profiles.listen(syncWorkspaceTitle)
 // The tab lead is Portal-only chrome: Classic keeps the status dot, the redesign
 // puts the bot's face in the tab. A runtime shell flip must re-register now.
 $portalShell.listen(syncWorkspaceTitle)

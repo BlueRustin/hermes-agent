@@ -4,6 +4,7 @@ import { Slot as ContribSlot } from '@/contrib/react/slot'
 import { cn } from '@/lib/utils'
 import type { ComposerAttachment } from '@/store/composer'
 
+import { ComposerAgentPill } from '../agent-pill'
 import { AttachmentList } from '../attachments'
 import { type CompactControlsSheetState, ComposerCompactKeyboardControlsButton } from '../compact-controls-sheet'
 import { COMPOSER_AREAS } from '../contrib'
@@ -89,6 +90,7 @@ export function ClassicComposerBody({
             profile={profile}
           />
           <ContribSlot area={COMPOSER_AREAS.leading} />
+          <ComposerAgentPill disabled={disabled} profile={profile} sessionId={sessionId} />
         </div>
         <div className="min-w-0 [grid-area:input]">{input}</div>
         <div

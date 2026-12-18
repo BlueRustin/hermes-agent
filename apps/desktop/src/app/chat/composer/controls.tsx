@@ -17,6 +17,7 @@ import { $wakeWord, toggleWakeWord } from '@/store/wake-word'
 
 import { ComposerSignUpLink } from '../../discovery/sign-up-link'
 
+import { ComposerAgentPill } from './agent-pill'
 import {
   type CompactControlsSheetState,
   ComposerCompactControlsSheet,
@@ -353,14 +354,17 @@ export function ComposerModelRow({
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1" data-slot="composer-model-row">
       {!signUpRequired && (
-        <ComposerWorkspaceControls
-          busy={busy}
-          cwd={cwd}
-          disabled={disabled}
-          onChangeCwd={onChangeCwd}
-          profile={profile}
-          sessionId={sessionId}
-        />
+        <>
+          <ComposerWorkspaceControls
+            busy={busy}
+            cwd={cwd}
+            disabled={disabled}
+            onChangeCwd={onChangeCwd}
+            profile={profile}
+            sessionId={sessionId}
+          />
+          <ComposerAgentPill disabled={disabled} profile={profile} sessionId={sessionId} />
+        </>
       )}
       <span className="min-w-0 flex-1" />
       {signUpRequired ? (

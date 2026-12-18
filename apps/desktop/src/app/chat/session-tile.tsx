@@ -78,6 +78,7 @@ import {
 import { $portalShell, usePortalShell } from '@/store/shell-variant'
 import type { SessionInfo } from '@/types/hermes'
 
+import { ClassicTabAgentLead } from './bot-identity'
 import type { SessionDragPayload } from './composer/inline-refs'
 import { type ComposerScope, ComposerScopeProvider } from './composer/scope'
 import { transcribeVoiceClip } from './composer/transcribe-voice-clip'
@@ -85,7 +86,6 @@ import { useComposerActions } from './hooks/use-composer-actions'
 import { paneMirror } from './pane-mirror'
 import { SessionDraftTitle } from './session-draft-title'
 import { startSessionDrag } from './session-drag'
-import { SessionStatusDot } from './session-status-dot'
 import { useSessionTileActions } from './session-tile-actions'
 import { tileOwnerRoute } from './session-tile-owner'
 import { reasoningEffortPending, type SessionView, SessionViewProvider } from './session-view'
@@ -1081,7 +1081,15 @@ export function SessionTileTabLead({ storedSessionId }: { storedSessionId: strin
     )
   }
 
-  return <SessionStatusDot session={tileStoredRow(storedSessionId)} storedSessionId={storedSessionId} />
+  const tile = $sessionTiles.get().find(candidate => candidate.storedSessionId === storedSessionId)
+
+  return (
+    <ClassicTabAgentLead
+      fallbackProfile={tile?.ownerRoute?.profile ?? tile?.workspaceOwnerKey}
+      session={tileStoredRow(storedSessionId)}
+      storedSessionId={storedSessionId}
+    />
+  )
 }
 
 /** The spoken twin of `SessionTileTabLead` — only a Portal chat's tab, never a

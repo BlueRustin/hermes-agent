@@ -206,7 +206,7 @@ function SidebarSessionRowImpl({
   const trailing: { key: string; node: React.ReactNode }[] = []
 
   if ((showProfile || pinnedProfile) && hasProfileTag) {
-    trailing.push({ key: 'profile', node: <ProfileTag profile={session.profile} /> })
+    trailing.push({ key: 'profile', node: <ProfileTag profile={session.profile} showName={showProfile || pinnedProfile} /> })
   }
 
   if (pr) {
