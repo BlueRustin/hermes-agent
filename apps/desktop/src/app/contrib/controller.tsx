@@ -586,7 +586,7 @@ const syncWorkspaceTitle = () => {
             : undefined
         : () => (
             <ClassicTabAgentLead
-              fallbackProfile={$newChatProfile.get()}
+              fallbackProfile={selected ? null : $newChatProfile.get()}
               session={stored}
               storedSessionId={selected}
             />

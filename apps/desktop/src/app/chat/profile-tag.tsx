@@ -6,11 +6,9 @@ import { useI18n } from '@/i18n'
 import { resolveProfileColor } from '@/lib/profile-color'
 import { $profileColors, defaultAgentDisplayName, normalizeProfileKey } from '@/store/profile'
 
-/** Owning-profile chip: the shared {@link ProfileGlyph}, resolved against the
- *  live profile colors and labelled with the full name. Identity, not status —
- *  session state dots keep their own semantics (#66003). */
 import { useResolvedBotIdentity } from './bot-identity'
 
+/** Owning-profile chip: quiet inline dot + name when expanded, else compact glyph. */
 export function ProfileTag({
   className,
   profile,
@@ -25,30 +23,32 @@ export function ProfileTag({
   const key = normalizeProfileKey(profile)
   const identity = useResolvedBotIdentity(profile)
   const label = t.sidebar.row.ownedByProfile(defaultAgentDisplayName(key))
-  const glyph = (
-    <ProfileGlyph
-      aria-label={label}
-      className={className}
-      color={resolveProfileColor(key, colors)}
-      isDefault={key === 'default'}
-      name={key}
-      role="img"
-    />
-  )
 
   return (
     <Tip label={label}>
       {showName ? (
         <span
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-(--ui-stroke-tertiary) px-1.5 py-0.5 text-[0.625rem] font-medium leading-none text-(--ui-text-secondary)"
+          className="inline-flex shrink-0 items-center gap-1 text-[0.6875rem] font-normal leading-none text-(--ui-text-quaternary)"
           data-profile-key={key}
           data-slot="profile-tag"
         >
-          {glyph}
+          <span
+            aria-label={label}
+            className="size-1.5 shrink-0 rounded-full"
+            role="img"
+            style={{ backgroundColor: identity.color || '#a1a1aa' }}
+          />
           <span className="max-w-18 truncate">{identity.title}</span>
         </span>
       ) : (
-        glyph
+        <ProfileGlyph
+          aria-label={label}
+          className={className}
+          color={resolveProfileColor(key, colors)}
+          isDefault={key === 'default'}
+          name={key}
+          role="img"
+        />
       )}
     </Tip>
   )

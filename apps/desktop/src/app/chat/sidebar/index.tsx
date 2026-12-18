@@ -5,7 +5,6 @@ import type * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
 
-import { resolveBotIdentity } from '@/app/chat/bot-identity'
 import { PlatformAvatar } from '@/app/messaging/platform-icon'
 import { useSidebarDisplayScope } from '@/app/session/hooks/bot-mode-fetch-scope'
 import { Button } from '@/components/ui/button'
@@ -102,8 +101,7 @@ import {
   defaultAgentDisplayName,
   messagingTotalsKey,
   newSessionInProfile,
-  normalizeProfileKey,
-  setShowAllProfiles
+  normalizeProfileKey
 } from '@/store/profile'
 import { $profileRailVisible } from '@/store/profile-rail-prefs'
 import { $projectScope, ALL_PROJECTS, exitProjectScope } from '@/store/project-scope'
@@ -1705,58 +1703,6 @@ export function ChatSidebar({
               placeholder={s.searchPlaceholder}
               value={searchQuery}
             />
-            {multiProfile && (
-              <div
-                aria-label="Filter sessions by bot"
-                className="no-scrollbar mt-1.5 flex items-center gap-1 overflow-x-auto pb-0.5"
-                data-slot="sidebar-bot-filter"
-                role="group"
-              >
-                <button
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium transition-colors"
-                  data-active={showAllProfiles && profileFilter.length === 0 ? 'true' : undefined}
-                  onClick={() => {
-                    setShowAllProfiles(true)
-                    $sidebarProfileFilter.set([])
-                  }}
-                  type="button"
-                >
-                  All
-                </button>
-                {profiles.map(item => {
-                  const key = normalizeProfileKey(item.name)
-                  const identity = resolveBotIdentity(key, profiles, profileColors)
-                  const active =
-                    (showAllProfiles && profileFilter.includes(key)) ||
-                    (!showAllProfiles && normalizeProfileKey(profileScope) === key)
-
-                  return (
-                    <button
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium transition-colors"
-                      data-active={active ? 'true' : undefined}
-                      data-profile-key={key}
-                      key={key}
-                      onClick={() => {
-                        setShowAllProfiles(true)
-                        if (profileFilter.length === 1 && profileFilter[0] === key) {
-                          $sidebarProfileFilter.set([])
-                        } else {
-                          $sidebarProfileFilter.set([key])
-                        }
-                      }}
-                      type="button"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: identity.color || '#a1a1aa' }}
-                      />
-                      <span className="max-w-20 truncate">{identity.title}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
           </div>
         )}
 

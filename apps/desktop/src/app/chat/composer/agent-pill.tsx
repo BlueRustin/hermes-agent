@@ -24,6 +24,7 @@ import {
   newSessionInProfile,
   normalizeProfileKey
 } from '@/store/profile'
+import { $sessions } from '@/store/session'
 
 import { BotFaceSvg, resolveBotIdentity } from '../bot-identity'
 
@@ -66,6 +67,7 @@ export function ComposerAgentPill({ disabled = false, profile, sessionId }: Comp
   const colors = useStore($profileColors)
   const draftProfile = useStore($newChatProfile)
   const activeGatewayProfile = useStore($activeGatewayProfile)
+  const sessions = useStore($sessions)
   const connectionId = useStore($activeConnectionId)
   const [open, setOpen] = useState(false)
 
@@ -73,7 +75,10 @@ export function ComposerAgentPill({ disabled = false, profile, sessionId }: Comp
     return null
   }
 
-  const effectiveProfile = profile || (!sessionId ? draftProfile : null) || activeGatewayProfile
+  const storedProfile = sessionId ? sessions.find(item => item.id === sessionId)?.profile : undefined
+  const effectiveProfile = sessionId
+    ? profile || storedProfile || 'default'
+    : profile || draftProfile || activeGatewayProfile || 'default'
   const active = resolveBotIdentity(effectiveProfile, profiles, colors)
   const isDraft = !sessionId
 
@@ -84,7 +89,7 @@ export function ComposerAgentPill({ disabled = false, profile, sessionId }: Comp
           <Button
             aria-label={isDraft ? `Agent · ${active.title}` : `Bot · ${active.title}`}
             className={cn(
-              'h-7 shrink-0 gap-1.5 rounded-md border-0 bg-transparent px-2 text-xs font-medium text-(--ui-text-secondary) hover:bg-(--ui-control-hover-background) hover:text-foreground'
+              'h-6.5 shrink-0 gap-1.5 rounded-md border-0 bg-transparent px-1.5 text-xs font-medium text-(--ui-text-secondary) hover:bg-(--ui-control-hover-background) hover:text-foreground'
             )}
             data-slot="composer-agent-pill"
             data-testid="composer-agent-pill"
@@ -92,9 +97,9 @@ export function ComposerAgentPill({ disabled = false, profile, sessionId }: Comp
             type="button"
             variant="ghost"
           >
-            <BotFaceSvg identity={active} size={15} />
+            <BotFaceSvg identity={active} size={16} />
             <span className="max-w-28 truncate">{active.title}</span>
-            <ChevronDown className="size-2.5 shrink-0 opacity-50" />
+            <ChevronDown className="size-2.5 shrink-0 opacity-45" />
           </Button>
         </DropdownMenuTrigger>
       </Tip>

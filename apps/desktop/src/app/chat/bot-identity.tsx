@@ -10,6 +10,7 @@ import {
   normalizeProfileKey,
   profileLabel
 } from '@/store/profile'
+import { $sessions } from '@/store/session'
 import type { ProfileInfo, SessionInfo } from '@/types/hermes'
 
 import { SessionStatusDot } from './session-status-dot'
@@ -96,19 +97,23 @@ export function ClassicTabAgentLead({
   const profiles = useStore($profiles)
   const colors = useStore($profileColors)
   const draftProfile = useStore($newChatProfile)
-  const targetProfile = session?.profile ?? fallbackProfile ?? (!storedSessionId ? draftProfile : null)
+  const sessions = useStore($sessions)
+  const storedProfile = storedSessionId ? sessions.find(item => item.id === storedSessionId)?.profile : undefined
+  const targetProfile = storedSessionId
+    ? session?.profile ?? storedProfile ?? fallbackProfile ?? 'default'
+    : fallbackProfile ?? draftProfile ?? 'default'
   const identity = resolveBotIdentity(targetProfile, profiles, colors)
 
   return (
     <span className="inline-flex shrink-0 items-center gap-1" data-slot="classic-tab-lead">
       <SessionStatusDot session={session} storedSessionId={storedSessionId ?? null} />
-      {profiles.length > 1 && (
+      {profiles.length > 1 && !identity.isDefault && (
         <Tip label={identity.title}>
           <span
             aria-label={identity.title}
             className="size-1.5 shrink-0 rounded-full"
             data-slot="tab-agent-dot"
-            style={{ backgroundColor: identity.color ?? '#a1a1aa', opacity: identity.isDefault ? 0.55 : 0.95 }}
+            style={{ backgroundColor: identity.color ?? '#a1a1aa' }}
           />
         </Tip>
       )}
