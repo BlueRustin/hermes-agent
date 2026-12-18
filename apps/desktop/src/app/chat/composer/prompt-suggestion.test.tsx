@@ -13,6 +13,7 @@ import { mainComposerScope } from '@/store/composer'
 import { $promptSuggestionTracks, notePromptSuggestionFrame } from '@/store/prompt-suggestion'
 
 import { RICH_INPUT_SLOT } from './rich-editor'
+import { placeHint } from './prompt-suggestion-hint'
 import type { ChatBarState } from './types'
 
 import { ChatBar } from './index'
@@ -110,6 +111,41 @@ describe('composer next-prompt suggestion', () => {
     expect(editor.getAttribute('aria-placeholder')).toBe(SUGGESTION)
     expect(editor.hasAttribute('data-prompt-suggestion')).toBe(true)
     expect(hint(container)?.textContent).toBe('Tab')
+  })
+
+  it('positions the Tab hint using DOM width measurement when layout width is non-zero', () => {
+    let measuredText: string | null = null
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      const isProbe = this.tagName === 'SPAN' && this.getAttribute('aria-hidden') === 'true'
+      if (isProbe) {
+        measuredText = this.textContent
+      }
+      const width = isProbe ? 334.4 : 0
+      return {
+        bottom: 20,
+        height: 20,
+        left: 0,
+        right: width,
+        toJSON: () => ({}),
+        top: 0,
+        width,
+        x: 0,
+        y: 0
+      } as DOMRect
+    })
+
+    try {
+      const { container, editor } = openComposer()
+      finishTurn('turn-1')
+      const badge = hint(container)
+      expect(badge).not.toBeNull()
+      expect(measuredText).toBe(SUGGESTION)
+      expect(placeHint(editor as HTMLDivElement, SUGGESTION).left).toBe(334.4)
+    } finally {
+      rectSpy.mockRestore()
+    }
   })
 
   it('Tab fills the draft with the suggestion and sends nothing', () => {
