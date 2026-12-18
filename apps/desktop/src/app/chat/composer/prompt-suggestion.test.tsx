@@ -13,8 +13,8 @@ import { mainComposerScope } from '@/store/composer'
 import { setComposerAutopredict } from '@/store/composer-autopredict'
 import { $promptSuggestionTracks, notePromptSuggestionFrame } from '@/store/prompt-suggestion'
 
-import { RICH_INPUT_SLOT } from './rich-editor'
 import { placeHint } from './prompt-suggestion-hint'
+import { RICH_INPUT_SLOT } from './rich-editor'
 import type { ChatBarState } from './types'
 
 import { ChatBar } from './index'
