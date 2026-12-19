@@ -53,3 +53,8 @@ export const PROFILE_SWATCHES: readonly string[] = Array.from(
 export function profileColorSoft(color: string, percent = 16): string {
   return `color-mix(in srgb, ${color} ${percent}%, transparent)`
 }
+
+// Dimmed indicator shade (~40% lower glare) for non-default bot dots and chips.
+export function mutedProfileColor(color: null | string | undefined, weight = 58): null | string {
+  return color ? `color-mix(in srgb, ${color} ${weight}%, #161618)` : null
+}

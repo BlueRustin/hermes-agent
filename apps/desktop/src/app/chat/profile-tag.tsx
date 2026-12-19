@@ -3,7 +3,7 @@ import { useStore } from '@nanostores/react'
 import { ProfileGlyph } from '@/components/ui/profile-glyph'
 import { Tip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
-import { resolveProfileColor } from '@/lib/profile-color'
+import { mutedProfileColor, resolveProfileColor } from '@/lib/profile-color'
 import { $profileColors, defaultAgentDisplayName, normalizeProfileKey } from '@/store/profile'
 
 import { useResolvedBotIdentity } from './bot-identity'
@@ -36,7 +36,10 @@ export function ProfileTag({
             aria-label={label}
             className="size-1.5 shrink-0 rounded-full"
             role="img"
-            style={{ backgroundColor: identity.color || '#a1a1aa' }}
+            style={{
+              backgroundColor:
+                key === 'default' ? identity.color || '#a1a1aa' : (mutedProfileColor(identity.color) ?? '#8a8a93')
+            }}
           />
           <span className="max-w-18 truncate">{identity.title}</span>
         </span>
@@ -44,7 +47,7 @@ export function ProfileTag({
         <ProfileGlyph
           aria-label={label}
           className={className}
-          color={resolveProfileColor(key, colors)}
+          color={mutedProfileColor(resolveProfileColor(key, colors))}
           isDefault={key === 'default'}
           name={key}
           role="img"

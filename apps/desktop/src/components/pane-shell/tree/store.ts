@@ -14,7 +14,7 @@ import { matchesQuery } from '@/hooks/use-media-query'
 import { translateNow } from '@/i18n'
 import { LAYOUT_KEYS } from '@/lib/layout-persistence'
 import { Codecs } from '@/lib/persisted'
-import { writeKey } from '@/lib/storage'
+import { readKey, writeKey } from '@/lib/storage'
 import { type InterfaceMode, modeLayout } from '@/store/interface-mode'
 import { notify } from '@/store/notifications'
 import { clearAllPaneSizeOverrides } from '@/store/panes'
@@ -1329,6 +1329,41 @@ function adoptMissingPanes(
  * persisted customization; a persisted tree from an older default adopts any
  * panes it's missing.
  */
+const SESSIONS_SIDEBAR_REPAIR_KEY = 'hermes.desktop.repairedSessionsLeft.20261219.v1'
+
+/** One-time recovery if the user accidentally dragged the Sessions pane out of the left sidebar. */
+function repairStrandedSessionsPane(tree: LayoutNode): LayoutNode {
+  if (isSecondaryWindow() || isBrowserWindow() || readKey(SESSIONS_SIDEBAR_REPAIR_KEY) !== null) {
+    return tree
+  }
+
+  writeKey(SESSIONS_SIDEBAR_REPAIR_KEY, '1')
+  const botsGroup = findGroupOfPane(tree, 'hermes-bots:pane')
+  const sessionsGroup = findGroupOfPane(tree, 'sessions')
+
+  if (!botsGroup || !sessionsGroup || botsGroup.id === sessionsGroup.id) {
+    return tree
+  }
+
+  const moved = movePaneOp(tree, 'sessions', {
+    before: botsGroup.panes[0] ?? null,
+    groupId: botsGroup.id,
+    pos: 'center'
+  })
+
+  if (moved === tree) {
+    return tree
+  }
+
+  const placed = toggledSet($userPlacedPanes.get(), 'sessions', false)
+
+  if (placed) {
+    $userPlacedPanes.set(placed)
+  }
+
+  return setGroupMinimized(moved, botsGroup.id, false)
+}
+
 export function declareDefaultTree(tree: LayoutNode, simpleTree: LayoutNode = tree) {
   defaultTrees.advanced = tree
   defaultTrees.simple = simpleTree
@@ -1341,7 +1376,8 @@ export function declareDefaultTree(tree: LayoutNode, simpleTree: LayoutNode = tr
     return
   }
 
-  const next = adoptMissingPanes(current, defaultTree, $dismissedPanes.get())
+  const repaired = repairStrandedSessionsPane(current)
+  const next = adoptMissingPanes(repaired, defaultTree, $dismissedPanes.get())
 
   if (next !== current) {
     commit(next)

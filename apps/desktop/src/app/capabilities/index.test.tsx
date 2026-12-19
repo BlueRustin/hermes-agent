@@ -1454,4 +1454,19 @@ describe('Hermes Market two-row header (HADESK-336)', { timeout: 60_000 }, () =>
       cleanup()
     }
   })
+
+  it('shows the agent scope selector on the Classic Plugins tab when multiple profiles exist', async () => {
+    $shellChoice.set(false)
+    getProfiles.mockResolvedValue({
+      profiles: [
+        { name: 'default', is_default: true },
+        { bot_title: 'Researcher', name: 'hermes-researcher-agent', is_default: false }
+      ]
+    })
+
+    await renderSkills(undefined, undefined, '/capabilities?tab=plugins')
+
+    const picker = await screen.findByRole('combobox')
+    expect(picker).toBeTruthy()
+  })
 })

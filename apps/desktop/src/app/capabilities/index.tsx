@@ -639,7 +639,7 @@ function capabilitiesHeaderActions(
   agentControls: boolean
 ): { header?: React.ReactNode; secondary?: React.ReactNode; trailing?: React.ReactNode } {
   if (presentation.headerScope) {
-    return { trailing: mode === 'plugins' ? undefined : <CapabilityScopeSelector scope={scope} /> }
+    return { trailing: <CapabilityScopeSelector scope={scope} /> }
   }
 
   if (agentControls) {

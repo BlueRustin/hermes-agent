@@ -3,7 +3,7 @@ import { useStore } from '@nanostores/react'
 import { sessionTabScope } from '@/components/chat-agent-tab'
 import { useChatHeaderIdentity } from '@/components/chat-header-identity-slot'
 import { Tip } from '@/components/ui/tooltip'
-import { resolveProfileColor } from '@/lib/profile-color'
+import { mutedProfileColor, resolveProfileColor } from '@/lib/profile-color'
 import { useStoreSelector } from '@/lib/use-session-slice'
 import {
   $activeGatewayProfile,
@@ -155,7 +155,12 @@ export function BotFaceSvg({
       viewBox="0 0 16 16"
       width={size}
     >
-      <circle cx="8" cy="8" fill={identity.color || '#d4d4d8'} r="6.5" />
+      <circle
+        cx="8"
+        cy="8"
+        fill={identity.isDefault ? identity.color || '#d4d4d8' : (mutedProfileColor(identity.color) ?? '#8a8a93')}
+        r="6.5"
+      />
     </svg>
   )
 }
@@ -184,7 +189,7 @@ export function ClassicTabAgentLead({
             aria-label={identity.title}
             className="size-1.5 shrink-0 rounded-full"
             data-slot="tab-agent-dot"
-            style={{ backgroundColor: identity.color ?? '#a1a1aa' }}
+            style={{ backgroundColor: mutedProfileColor(identity.color) ?? '#8a8a93' }}
           />
         </Tip>
       </span>
