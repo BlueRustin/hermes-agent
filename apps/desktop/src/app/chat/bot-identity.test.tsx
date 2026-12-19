@@ -6,9 +6,11 @@ import { CHAT_HEADER_IDENTITY_AREA } from '@/lib/chat-header-identity'
 import { createClientSessionState } from '@/lib/chat-runtime'
 import {
   $activeGatewayProfile,
+  $freshSessionRequestOptions,
   $newChatProfile,
   $profileColors,
-  $profiles
+  $profiles,
+  newSessionInProfile
 } from '@/store/profile'
 import {
   $sessions,
@@ -156,5 +158,12 @@ describe('ComposerAgentPill & ClassicTabAgentLead', () => {
 
     expect(container.querySelectorAll('[data-slot="tab-agent-dot"]')).toHaveLength(0)
     expect(container.querySelectorAll('[role="status"]')).toHaveLength(1)
+  })
+
+  it('preserves fresh draft key when switching bot with preserveDraft', () => {
+    newSessionInProfile('hermes-researcher-agent', { preserveDraft: true })
+
+    expect($newChatProfile.get()).toBe('hermes-researcher-agent')
+    expect($freshSessionRequestOptions.get().rotateFreshDraftKey).toBe(false)
   })
 })

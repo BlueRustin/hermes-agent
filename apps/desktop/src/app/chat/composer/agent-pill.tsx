@@ -103,7 +103,7 @@ export function ComposerAgentPill({ disabled = false, profile, sessionId }: Comp
                 if (isDraft && selected) {
                   return
                 }
-                newSessionInProfile(id.key)
+                newSessionInProfile(id.key, isDraft ? { preserveDraft: true } : undefined)
               }}
             >
               <BotFaceSvg identity={id} size={15} />
