@@ -7,18 +7,30 @@
 import {
   atom,
   Button,
+  cancelCronJobRun,
   Checkbox,
   cn,
   Codicon,
+  type CronDeliveryTarget,
+  type CronJob,
+  type CronJobUpdates,
+  type CronOwnerScope,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  getCronJobRuns,
+  getCronJobsForOwner,
+  getOwnerCronDeliveryTargets,
   GlyphSpinner,
   host,
   Input,
+  jobDeliveryFailed,
+  jobLastCancelReason,
+  jobLastRunFailed,
+  jobRunInFlight,
   nextRunOverdueMs,
   PanelEmpty,
   queryClient,
@@ -33,11 +45,13 @@ import {
   Textarea,
   Tip,
   translateNow,
+  triggerCronJob,
+  updateCronJob,
   useI18n,
   useQuery,
   useValue
 } from '@hermes/plugin-sdk'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { avatarColor, botAppearance, BotBadge } from './avatar'
 import { $focusedBotOwner, $selectedBot, focusedRosterOwner } from './bot-state'
@@ -45,7 +59,7 @@ import { $botMeta, $lastRoster, botHandle, botRosterKey, botSelectionKey, isActi
 import { labeled } from './dialog-parts'
 import { botsText, type BotsText, useBots } from './i18n'
 import { displayName } from './labels'
-import { botConnectionRoute, botRosterMeta, requestForBot } from './routing'
+import { botConnectionRoute, botRosterMeta, requestForBot, resolveBotConnectionRoute } from './routing'
 import { ScreenHero } from './screen-hero'
 import { ID } from './shared'
 import type { BotMeta, RosterRow, RoutineJob } from './types'
@@ -171,7 +185,7 @@ export async function loadRoutines(owner: RoutineOwner): Promise<RoutineListResu
   }
 }
 
-function useRoutines(owner: RoutineOwner) {
+function useRoutines(owner: RoutineOwner, hasRunning = false) {
   const bot =
     typeof owner === 'string'
       ? {
@@ -186,9 +200,118 @@ function useRoutines(owner: RoutineOwner) {
     queryKey: [...ROUTINES_KEY, key],
     queryFn: () => loadRoutines(bot),
     enabled: Boolean(bot?.name),
-    refetchInterval: 20000,
-    staleTime: 8000
+    refetchInterval: hasRunning ? 3000 : 20000,
+    staleTime: hasRunning ? 1500 : 8000
   })
+}
+
+function cronOwnerScope(owner: RoutineOwner): CronOwnerScope {
+  const bot = typeof owner === 'string' ? { name: owner } : owner
+  const route = bot ? resolveBotConnectionRoute(bot).route : null
+  const profile = String(bot?.name || '').trim()
+
+  return {
+    ...(route?.connectionId ? { connectionId: route.connectionId } : {}),
+    ...(profile ? { profile } : {})
+  }
+}
+
+function cronJobToRoutine(job: CronJob): RoutineJob {
+  const rawSchedule =
+    job.schedule_display?.trim() ||
+    job.schedule?.display?.trim() ||
+    job.schedule?.expr?.trim() ||
+    (job.schedule?.minutes ? `every ${job.schedule.minutes}m` : '') ||
+    job.schedule?.run_at ||
+    ''
+
+  return {
+    deliver: job.deliver ?? undefined,
+    enabled: job.enabled,
+    failure_streak: job.failure_streak,
+    job_id: job.id,
+    last_delivery_error: job.last_delivery_error ?? undefined,
+    last_error: job.last_error ?? null,
+    last_run_at: job.last_run_at ?? undefined,
+    last_run_silent: job.last_run_silent ?? null,
+    last_status: job.last_status ?? undefined,
+    latest_execution: job.latest_execution ?? null,
+    live_execution: job.live_execution ?? null,
+    model: job.model ?? undefined,
+    name: job.name ?? undefined,
+    next_run_at: job.next_run_at ?? undefined,
+    profile: job.profile,
+    prompt: job.prompt ?? undefined,
+    prompt_preview: job.prompt ?? job.script ?? undefined,
+    repeat: job.repeat?.times != null ? `${job.repeat.completed ?? 0}/${job.repeat.times}` : undefined,
+    repeat_times: job.repeat?.times ?? null,
+    schedule: rawSchedule || undefined,
+    schedule_display: job.schedule_display ?? job.schedule?.display ?? null,
+    state: job.state ?? undefined
+  }
+}
+
+function mergeRoutineWithLive(base: RoutineJob, live: CronJob | undefined): RoutineJob {
+  if (!live) {
+    return base
+  }
+
+  const mapped = cronJobToRoutine(live)
+
+  return {
+    ...base,
+    deliver: mapped.deliver ?? base.deliver,
+    enabled: mapped.enabled ?? base.enabled,
+    failure_streak: mapped.failure_streak ?? base.failure_streak,
+    last_delivery_error: mapped.last_delivery_error ?? base.last_delivery_error,
+    last_error: mapped.last_error ?? base.last_error,
+    last_run_at: mapped.last_run_at ?? base.last_run_at,
+    last_run_silent: mapped.last_run_silent ?? base.last_run_silent,
+    last_status: mapped.last_status ?? base.last_status,
+    latest_execution: mapped.latest_execution ?? base.latest_execution,
+    live_execution: mapped.live_execution ?? base.live_execution,
+    model: mapped.model ?? base.model,
+    next_run_at: mapped.next_run_at ?? base.next_run_at,
+    profile: mapped.profile ?? base.profile,
+    prompt: mapped.prompt ?? base.prompt,
+    prompt_preview: base.prompt_preview ?? mapped.prompt_preview,
+    repeat_times: mapped.repeat_times ?? base.repeat_times,
+    schedule_display: mapped.schedule_display ?? base.schedule_display,
+    state: mapped.state ?? base.state
+  }
+}
+
+function useLiveCronJobs(owner: RoutineOwner, scopeMode: 'all' | 'bot') {
+  const bot = typeof owner === 'string' ? { name: owner } : owner
+  const route = bot ? resolveBotConnectionRoute(bot).route : null
+  const scopeKey = `${route?.connectionId || 'active'}::${scopeMode === 'all' ? 'all' : bot?.name || ''}`
+
+  return useQuery({
+    queryKey: [...ROUTINES_KEY, 'live', scopeKey],
+    queryFn: async () => {
+      try {
+        const rows = await getCronJobsForOwner(
+          scopeMode === 'all' ? 'all' : String(bot?.name || '').trim() || undefined,
+          scopeMode === 'all' ? undefined : cronOwnerScope(owner)
+        )
+
+        return Array.isArray(rows) ? rows : []
+      } catch {
+        // Optional enrichment: older gateways or minimal test mocks fall back to cron.manage.
+        return []
+      }
+    },
+    enabled: Boolean(scopeMode === 'all' || bot?.name),
+    refetchInterval: query => (query.state.data?.some(row => jobRunInFlight(row)) ? 3000 : 20000),
+    staleTime: 1500
+  })
+}
+
+async function invalidateRoutineAll(owner: RoutineOwner) {
+  await Promise.all([
+    invalidateRoutineOwner(owner),
+    queryClient.invalidateQueries({ queryKey: [...ROUTINES_KEY, 'live'] })
+  ])
 }
 
 /** `activeBot` is always a non-empty profile name, so the result is never
@@ -325,6 +448,216 @@ function scheduleLabel(schedule: string | undefined): string {
   return schedule || ''
 }
 
+const SHORT_WEEKDAYS: Record<string, string> = {
+  '0': 'Sun',
+  '1': 'Mon',
+  '2': 'Tue',
+  '3': 'Wed',
+  '4': 'Thu',
+  '5': 'Fri',
+  '6': 'Sat',
+  '7': 'Sun'
+}
+
+function formatClock(hour: number, minute: number): string {
+  const h = Number.isFinite(hour) ? Math.min(23, Math.max(0, hour)) : 0
+  const m = Number.isFinite(minute) ? Math.min(59, Math.max(0, minute)) : 0
+
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(2000, 0, 1, h, m))
+}
+
+function ordinalDay(day: number): string {
+  const mod100 = day % 100
+
+  if (mod100 >= 11 && mod100 <= 13) {
+    return `${day}th`
+  }
+
+  switch (day % 10) {
+    case 1:
+      return `${day}st`
+    case 2:
+      return `${day}nd`
+    case 3:
+      return `${day}rd`
+    default:
+      return `${day}th`
+  }
+}
+
+/** Human-readable row label that parses 5-field cron expressions while leaving
+ *  `scheduleLabel()` unchanged for the legacy detail-table contract. */
+export function displayScheduleLabel(schedule: string | undefined, scheduleDisplay?: null | string): string {
+  const raw = String(schedule || '').trim()
+  const cronMatch = /^(\*|\d+|\*\/\d+)\s+(\*|\d+|\*\/\d+)\s+(\*|\d+)\s+(\*|\d+)\s+(\*|[0-7]|1-5)$/.exec(raw)
+
+  if (cronMatch) {
+    const [, min, hr, dom, mon, dow] = cronMatch
+
+    if (min.startsWith('*/') && hr === '*' && dom === '*' && mon === '*' && dow === '*') {
+      return `Every ${min.slice(2)} min`
+    }
+
+    if (min === '0' && hr.startsWith('*/') && dom === '*' && mon === '*' && dow === '*') {
+      return `Every ${hr.slice(2)} hr`
+    }
+
+    if (/^\d+$/.test(min) && /^\d+$/.test(hr) && mon === '*') {
+      const clock = formatClock(Number(hr), Number(min))
+
+      if (dom === '*' && dow === '*') {
+        return `Daily · ${clock}`
+      }
+
+      if (dom === '*' && dow === '1-5') {
+        return `Weekdays · ${clock}`
+      }
+
+      if (dom === '*' && SHORT_WEEKDAYS[dow]) {
+        return `${SHORT_WEEKDAYS[dow]} · ${clock}`
+      }
+
+      if (/^\d+$/.test(dom) && dow === '*') {
+        return `${ordinalDay(Number(dom))} · ${clock}`
+      }
+    }
+  }
+
+  const base = scheduleLabel(raw)
+
+  if (base && base !== raw) {
+    return base
+  }
+
+  if (scheduleDisplay && scheduleDisplay.trim()) {
+    return scheduleDisplay.trim()
+  }
+
+  return base || raw
+}
+
+function parseScheduleToState(rawSchedule: string | undefined): ScheduleState {
+  const base = defaultScheduleState()
+  const raw = String(rawSchedule || '').trim()
+
+  if (!raw) {
+    return base
+  }
+
+  const cronMatch = /^(\d+)\s+(\d+)\s+(\*|\d+)\s+\*\s+(\*|[0-7]|1-5)$/.exec(raw)
+
+  if (cronMatch) {
+    const [, mStr, hStr, dom, dow] = cronMatch
+    const m = Number(mStr)
+    const h = Number(hStr)
+    const time = `${h}:${m === 30 ? 30 : 0}`
+
+    if (m === 0 || m === 30) {
+      if (dom === '*' && dow === '*') {
+        return { ...base, freq: 'daily', time, raw }
+      }
+
+      if (dom === '*' && dow === '1-5') {
+        return { ...base, freq: 'weekdays', time, raw }
+      }
+
+      if (dom === '*' && /^[0-7]$/.test(dow)) {
+        return { ...base, freq: 'weekly', weekday: dow === '7' ? '0' : dow, time, raw }
+      }
+
+      if (/^\d+$/.test(dom) && dow === '*') {
+        return { ...base, freq: 'monthly', monthday: dom, time, raw }
+      }
+    }
+  }
+
+  if (raw === 'every 1h' || raw === 'every 60m') {
+    return { ...base, freq: 'hourly', raw }
+  }
+
+  const intervalMatch = /^every (\d+)([mhd])$/.exec(raw)
+
+  if (intervalMatch) {
+    return { ...base, freq: 'interval', intervalN: intervalMatch[1], intervalUnit: intervalMatch[2], raw }
+  }
+
+  const onceMatch = /^(?:once in )?(\d+)([mhd])$/.exec(raw)
+
+  if (onceMatch) {
+    return { ...base, freq: 'once', onceN: onceMatch[1], onceUnit: onceMatch[2], raw }
+  }
+
+  return { ...base, freq: 'advanced', raw }
+}
+
+type StatusTone = 'active' | 'error' | 'muted' | 'warn'
+
+interface RoutineStatusTag {
+  label: string
+  pulse?: boolean
+  title?: string
+  tone: StatusTone
+}
+
+const STATUS_TAG_CLASSES: Record<StatusTone, string> = {
+  active: 'border-(--ui-success)/35 bg-(--ui-success)/12 text-(--ui-success)',
+  error: 'border-destructive/35 bg-destructive/12 text-destructive',
+  warn: 'border-amber-500/35 bg-amber-500/12 text-amber-400',
+  muted: 'border-(--ui-stroke-secondary) bg-(--ui-control-hover-background)/70 text-(--ui-text-tertiary)'
+}
+
+export function isRoutineRunning(job: RoutineJob, localRunning = false): boolean {
+  return localRunning || jobRunInFlight(job)
+}
+
+/** Single minimal status pill following official Hermes cron priority.
+ *  Returns null for healthy, scheduled jobs so idle rows stay uncluttered. */
+export function routineStatusTag(job: RoutineJob, localRunning = false): null | RoutineStatusTag {
+  if (isRoutineRunning(job, localRunning)) {
+    return { label: 'Running', pulse: true, tone: 'active' }
+  }
+
+  const paused = job.enabled === false || job.state === 'paused'
+
+  if (jobLastRunFailed(job) || Boolean(job.last_fire_error)) {
+    const streak = typeof job.failure_streak === 'number' && job.failure_streak > 1 ? ` ×${job.failure_streak}` : ''
+
+    return {
+      label: `Failed${streak}`,
+      title: job.last_fire_error || job.last_error || undefined,
+      tone: 'error'
+    }
+  }
+
+  if (jobDeliveryFailed(job)) {
+    return {
+      label: 'Delivery failed',
+      title: job.last_delivery_error || undefined,
+      tone: 'warn'
+    }
+  }
+
+  if (!paused && nextRunOverdueMs(job) !== null) {
+    return { label: 'Overdue', tone: 'warn' }
+  }
+
+  const cancelReason = jobLastCancelReason(job)
+
+  if (job.latest_execution?.status === 'cancelled') {
+    return { label: 'Cancelled', title: cancelReason || undefined, tone: 'muted' }
+  }
+
+  if (paused) {
+    return { label: 'Paused', title: job.paused_reason || undefined, tone: 'muted' }
+  }
+
+  if (job.last_run_silent === true) {
+    return { label: 'Silent', tone: 'muted' }
+  }
+
+  return null
+}
+
 /** Absolute + relative rendering of a cron timestamp, or null when the job
  *  has never carried one (a job that has not run yet has no `last_run_at`). */
 function routineTimestamp(value: string | undefined): null | string {
@@ -417,25 +750,174 @@ export function routineDetailIssue(job: RoutineJob | null | undefined): null | s
 }
 
 interface RoutineDetailDialogProps {
+  initialEditing?: boolean
   job: RoutineJob | null
   onClose: () => void
   open: boolean
+  owner?: RoutineOwner
 }
 
-/** Read-only inspector for one cronjob, rendered from the list payload the
- *  pane already holds — no extra RPC, and no second mutation path beside the
- *  row's own switch and delete. */
-export function RoutineDetailDialog({ job, onClose, open }: RoutineDetailDialogProps) {
+/** Inspect, run/stop, view last run, and edit a cronjob via the official REST APIs. */
+export function RoutineDetailDialog({
+  initialEditing = false,
+  job,
+  onClose,
+  open,
+  owner
+}: RoutineDetailDialogProps) {
   const b = useBots()
   const { t } = useI18n()
+  const c = t.cron
+  const [editing, setEditing] = useState(initialEditing)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<null | string>(null)
+  const [title, setTitle] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [sched, setSched] = useState<ScheduleState>(defaultScheduleState())
+  const [deliver, setDeliver] = useState('')
+  const [repeatN, setRepeatN] = useState('')
+  const [targets, setTargets] = useState<CronDeliveryTarget[]>([])
+
+  const jobId = job?.job_id ?? null
+  const jobTag = job ? routineBot(job) : null
+  const scope = cronOwnerScope(owner ?? job?.profile)
+
+  useEffect(() => {
+    if (!open || !job) {
+      setEditing(false)
+      setError(null)
+      return
+    }
+
+    setEditing(initialEditing)
+    setError(null)
+    setTitle(routineTitle(job, b.cron))
+    setPrompt(String(job.prompt || job.prompt_preview || ''))
+    setSched(parseScheduleToState(job.schedule))
+    setDeliver(String(job.deliver || ''))
+    setRepeatN(job.repeat_times != null ? String(job.repeat_times) : '')
+  }, [open, jobId, initialEditing]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open || !editing) {
+      return
+    }
+
+    let cancelled = false
+
+    void getOwnerCronDeliveryTargets(scope)
+      .then(list => {
+        if (!cancelled && Array.isArray(list)) {
+          setTargets(list)
+        }
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+    }
+  }, [open, editing, scope.connectionId, scope.profile]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const rows = job ? routineDetailRows(job, b.cron) : []
   const issue = job ? routineDetailIssue(job) : null
-  const instruction = String(job?.prompt_preview || '').trim()
+  const instruction = String(job?.prompt || job?.prompt_preview || '').trim()
+  const running = job ? isRoutineRunning(job) : false
+  const tag = job ? routineStatusTag(job) : null
+
+  const saveEdit = async () => {
+    if (!job || busy) {
+      return
+    }
+
+    const cleanTitle = title.trim()
+    const cleanPrompt = prompt.trim()
+    const nextSchedule = composeSchedule(sched).trim()
+
+    if (!cleanTitle || !nextSchedule) {
+      setError('Name and schedule are required.')
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+
+    try {
+      const updates: CronJobUpdates = {
+        name: jobTag ? `[bot:${jobTag}] ${cleanTitle}` : cleanTitle,
+        schedule: nextSchedule,
+        ...(cleanPrompt ? { prompt: cleanPrompt } : {}),
+        ...(deliver.trim() ? { deliver: deliver.trim() } : {}),
+        repeat: repeatN.trim() ? Math.max(1, parseInt(repeatN, 10) || 1) : null
+      }
+
+      await updateCronJob(job.job_id, updates, scope)
+      await invalidateRoutineAll(owner ?? job.profile)
+      host.notify({ kind: 'success', message: `Saved: ${cleanTitle}` })
+      setEditing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runOrStop = async () => {
+    if (!job || busy) {
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+
+    try {
+      if (running) {
+        await cancelCronJobRun(job.job_id, scope)
+        host.notify({ kind: 'success', message: `Stopping: ${routineTitle(job, b.cron)}` })
+      } else {
+        void triggerCronJob(job.job_id, scope)
+          .then(() => invalidateRoutineAll(owner ?? job.profile))
+          .catch(err => host.notifyError(err, c.failedUpdate))
+        host.notify({ kind: 'success', message: `Started: ${routineTitle(job, b.cron)}` })
+      }
+
+      await invalidateRoutineAll(owner ?? job.profile)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openLastRun = async () => {
+    if (!job || busy) {
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+
+    try {
+      const runs = await getCronJobRuns(job.job_id, 1, scope)
+      const latest = runs?.[0]
+
+      if (!latest?.id) {
+        host.notify({ kind: 'info', message: 'No past run session found yet.' })
+        return
+      }
+
+      await host.openSession(latest.id, { profile: scope.profile || null })
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Dialog
       onOpenChange={value => {
-        if (!value) {
+        if (!value && !busy) {
           onClose()
         }
       }}
@@ -443,36 +925,141 @@ export function RoutineDetailDialog({ job, onClose, open }: RoutineDetailDialogP
     >
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="truncate">{routineTitle(job, b.cron)}</DialogTitle>
-          <DialogDescription>{b.cron.detailDescription}</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-3.5">
-          {issue ? (
-            <div className="rounded-md border border-(--ui-stroke-secondary) px-3 py-2 text-xs leading-5 text-(--ui-accent)">
-              {issue}
-            </div>
-          ) : null}
-          <div className="grid gap-1.5">
-            {rows.map(row => (
-              <div className="flex items-baseline justify-between gap-3 text-xs" key={row.label}>
-                <span className="shrink-0 text-(--ui-text-tertiary)">{row.label}</span>
-                <span className="min-w-0 truncate text-right">{row.value}</span>
-              </div>
-            ))}
+          <div className="flex items-center gap-2 pr-6">
+            <DialogTitle className="min-w-0 flex-1 truncate">
+              {editing ? `Edit: ${routineTitle(job, b.cron)}` : routineTitle(job, b.cron)}
+            </DialogTitle>
+            {tag ? (
+              <span
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[0.625rem] font-medium',
+                  STATUS_TAG_CLASSES[tag.tone]
+                )}
+                title={tag.title}
+              >
+                {tag.pulse ? <span className="size-1.5 rounded-full bg-current animate-pulse" /> : null}
+                {tag.label}
+              </span>
+            ) : null}
           </div>
-          {instruction
-            ? labeled(
-                b.cron.instruction,
-                <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-(--ui-stroke-secondary) px-3 py-2 text-xs leading-5 text-(--ui-text-secondary)">
-                  {instruction}
+          <DialogDescription>
+            {editing ? 'Update schedule, prompt, or delivery target.' : b.cron.detailDescription}
+          </DialogDescription>
+        </DialogHeader>
+        {editing ? (
+          <div className="grid gap-3">
+            {labeled(
+              c.nameLabel,
+              <Input
+                onChange={event => setTitle(event.target.value)}
+                placeholder={c.namePlaceholder}
+                value={title}
+              />
+            )}
+            {labeled(
+              c.promptLabel,
+              <Textarea
+                className="min-h-24 text-xs"
+                onChange={event => setPrompt(event.target.value)}
+                placeholder={c.promptPlaceholder}
+                value={prompt}
+              />
+            )}
+            {labeled(b.cron.whenToRun, <SchedulePicker setState={setSched} state={sched} />)}
+            <div className="grid grid-cols-2 gap-2.5">
+              {labeled(
+                c.deliverLabel,
+                targets.length > 0 ? (
+                  pickerSelect(
+                    deliver || targets[0].id,
+                    setDeliver,
+                    targets.map(item => ({ id: item.id, label: item.name || item.id }))
+                  )
+                ) : (
+                  <Input
+                    className="h-8 text-xs"
+                    onChange={event => setDeliver(event.target.value)}
+                    placeholder="local, telegram, bot-chat"
+                    value={deliver}
+                  />
+                )
+              )}
+              {labeled(
+                b.cron.stopAfter,
+                <Input
+                  className="h-8 text-xs"
+                  onChange={event => setRepeatN(event.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
+                  placeholder="∞"
+                  value={repeatN}
+                />
+              )}
+            </div>
+            {error ? (
+              <div className="rounded-md border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {error}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="grid gap-3.5">
+            {issue || error ? (
+              <div className="rounded-md border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive">
+                {error || issue}
+              </div>
+            ) : null}
+            <div className="grid gap-1.5">
+              {rows.map(row => (
+                <div className="flex items-baseline justify-between gap-3 text-xs" key={row.label}>
+                  <span className="shrink-0 text-(--ui-text-tertiary)">{row.label}</span>
+                  <span className="min-w-0 truncate text-right">{row.value}</span>
                 </div>
-              )
-            : null}
-        </div>
-        <DialogFooter>
-          <Button onClick={onClose} variant="secondary">
-            {t.common.close}
-          </Button>
+              ))}
+            </div>
+            {instruction
+              ? labeled(
+                  b.cron.instruction,
+                  <div className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-(--ui-stroke-secondary) px-3 py-2 text-xs leading-5 text-(--ui-text-secondary)">
+                    {instruction}
+                  </div>
+                )
+              : null}
+          </div>
+        )}
+        <DialogFooter className="gap-1.5 sm:justify-between">
+          {editing ? (
+            <>
+              <Button disabled={busy} onClick={() => setEditing(false)} variant="ghost">
+                {t.common.cancel}
+              </Button>
+              <Button disabled={busy || !title.trim() || !composeSchedule(sched).trim()} onClick={() => void saveEdit()}>
+                {busy ? t.common.saving : 'Save changes'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5">
+                {job?.last_run_at ? (
+                  <Button disabled={busy} onClick={() => void openLastRun()} size="sm" variant="ghost">
+                    <Codicon className="mr-1" name="history" />
+                    Last run
+                  </Button>
+                ) : null}
+                <Button disabled={busy} onClick={() => void runOrStop()} size="sm" variant="secondary">
+                  <Codicon className="mr-1" name={running ? 'debug-stop' : 'play'} />
+                  {running ? 'Stop' : 'Run now'}
+                </Button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button onClick={() => setEditing(true)} size="sm" variant="secondary">
+                  <Codicon className="mr-1" name="edit" />
+                  Edit
+                </Button>
+                <Button onClick={onClose} size="sm" variant="ghost">
+                  {t.common.close}
+                </Button>
+              </div>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -481,24 +1068,31 @@ export function RoutineDetailDialog({ job, onClose, open }: RoutineDetailDialogP
 
 interface RoutineRowProps {
   job: RoutineJob
+  onEdit?: (job: RoutineJob) => void
   onOpen?: (job: RoutineJob) => void
   /** The pane only renders rows once it has resolved an exact roster row, so
    *  this never sees the bare-name arm of RoutineOwner. */
   owner: RosterRow
+  showProfileTag?: boolean
 }
 
-export function RoutineRow({ job, onOpen, owner }: RoutineRowProps) {
+export function RoutineRow({ job, onEdit, onOpen, owner, showProfileTag = false }: RoutineRowProps) {
   const b = useBots()
   const { t } = useI18n()
   const c = t.cron
   const profile = typeof owner === 'string' ? owner : owner?.name
+  const scope = cronOwnerScope(job.profile || owner)
   const [busy, setBusy] = useState(false)
+  const [localRunning, setLocalRunning] = useState(false)
   // Optimistic overlay: null = trust server state. Set immediately on
   // toggle so the switch responds even before the refetch lands.
   const [pendingActive, setPendingActive] = useState<boolean | null>(null)
   const legacyUnsafe = isLegacyDelegatedRoutine(job)
   const serverActive = !legacyUnsafe && job.enabled !== false && job.state !== 'paused'
   const active = pendingActive === null ? serverActive : pendingActive
+  const running = isRoutineRunning(job, localRunning)
+  const statusTag = routineStatusTag(job, localRunning)
+  const humanSchedule = displayScheduleLabel(job.schedule, job.schedule_display)
 
   if (pendingActive !== null && pendingActive === serverActive) {
     setPendingActive(null) // server caught up
@@ -525,7 +1119,7 @@ export function RoutineRow({ job, onOpen, owner }: RoutineRowProps) {
             }
           : {})
       })
-      await invalidateRoutineOwner(owner)
+      await invalidateRoutineAll(owner)
     } catch (err) {
       setPendingActive(null)
       host.notifyError(err, c.failedUpdate)
@@ -534,63 +1128,162 @@ export function RoutineRow({ job, onOpen, owner }: RoutineRowProps) {
     }
   }
 
+  const runNow = async () => {
+    if (busy || running || legacyUnsafe) {
+      return
+    }
+
+    setLocalRunning(true)
+
+    try {
+      host.notify({ kind: 'success', message: `Started: ${routineTitle(job, b.cron)}` })
+      void triggerCronJob(job.job_id, scope)
+        .then(() => invalidateRoutineAll(owner))
+        .catch(err => host.notifyError(err, c.failedUpdate))
+        .finally(() => setLocalRunning(false))
+      await invalidateRoutineAll(owner)
+    } catch (err) {
+      setLocalRunning(false)
+      host.notifyError(err, c.failedUpdate)
+    }
+  }
+
+  const stopNow = async () => {
+    if (busy) {
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      await cancelCronJobRun(job.job_id, scope)
+      setLocalRunning(false)
+      await invalidateRoutineAll(owner)
+    } catch (err) {
+      host.notifyError(err, c.failedUpdate)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const nextMs = job.next_run_at ? new Date(job.next_run_at).getTime() : Number.NaN
+  const timingText = running
+    ? 'Running…'
+    : active && Number.isFinite(nextMs)
+      ? `${nextRunOverdueMs(job) === null ? c.next : c.overdueSince} ${relativeTime(nextMs)}`
+      : c.states.paused
+
   return (
     <div
-      // `min-w-0` on the card AND on each line: a grid item's min-width defaults
-      // to `auto`, so a long nowrap title made the row as wide as its text (~530px
-      // in the 250px pane) and the pane's overflow clipped the Switch and delete
-      // control clean off the right edge, with the title hard-cut instead of
-      // ellipsized (#91623). The chain has to be unbroken — one `auto` in it
-      // re-pins the whole row.
       className={cn(
-        'group grid min-w-0 gap-2 rounded-xl border border-(--ui-stroke-tertiary,var(--ui-stroke-secondary)) bg-(--ui-control-background,transparent) p-3 transition-colors',
-        'hover:border-(--ui-stroke-primary,var(--ui-stroke-secondary)) hover:bg-(--ui-control-hover-background)'
+        'group grid min-w-0 gap-1 border-b border-(--ui-stroke-secondary)/50 px-3 py-2.5 transition-colors last:border-b-0',
+        'hover:bg-(--ui-control-hover-background)/50',
+        running && 'bg-(--ui-success)/[0.04]'
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
-        {/* The row's own button, not a click handler on the card: the switch */
-        /* and delete control are siblings, so opening the details can never */
-        /* swallow a toggle (and a nested button would be invalid markup). */}
         <RowButton
           className="flex min-w-0 flex-1 items-center gap-2 text-left transition-colors hover:text-foreground"
           onClick={() => onOpen?.(job)}
         >
-          {/* `--ui-success` rather than a literal emerald: the token is rotated
-              toward the accent, so a column of active dots can't fight the
-              theme — the same reason the session status dots use it. */}
           <span
             aria-hidden
-            className={cn('size-1.5 shrink-0 rounded-full', active ? 'bg-(--ui-success)' : 'bg-(--ui-text-quaternary)')}
+            className={cn(
+              'size-1.5 shrink-0 rounded-full',
+              running
+                ? 'bg-(--ui-success) animate-pulse'
+                : statusTag?.tone === 'error'
+                  ? 'bg-destructive'
+                  : statusTag?.tone === 'warn'
+                    ? 'bg-amber-400'
+                    : active
+                      ? 'bg-(--ui-success)/80'
+                      : 'bg-(--ui-text-quaternary)'
+            )}
           />
-          <span className={cn('min-w-0 flex-1 truncate text-[0.8125rem] font-medium', !active && 'text-(--ui-text-tertiary)')}>
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-[0.8125rem] font-medium',
+              !active && !running && 'text-(--ui-text-tertiary)'
+            )}
+          >
             {routineTitle(job, b.cron)}
           </span>
+          {statusTag ? (
+            <span
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-[0.6rem] font-medium leading-tight',
+                STATUS_TAG_CLASSES[statusTag.tone]
+              )}
+              title={statusTag.title}
+            >
+              {statusTag.pulse ? <span className="size-1 rounded-full bg-current animate-pulse" /> : null}
+              {statusTag.label}
+            </span>
+          ) : null}
         </RowButton>
         <Switch
           checked={active}
-          className="shrink-0"
+          className="shrink-0 origin-right scale-[0.8]"
           disabled={busy || legacyUnsafe}
           onCheckedChange={value => act(value ? 'resume' : 'pause')}
         />
       </div>
-      {/* The schedule pill and the next-run label keep their words: when the
-          pane can't fit both on one line the next-run label wraps to a second
-          line instead of being cut to "next in 4" (#89534). */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-3.5">
-        <span className="inline-flex min-w-0 max-w-full items-center gap-1 truncate rounded-md border border-(--ui-stroke-tertiary,var(--ui-stroke-secondary)) px-1.5 py-0.5 text-[0.6875rem] text-(--ui-text-tertiary)">
-          <Codicon className="shrink-0 text-[0.7rem]" name="calendar" />
-          <span className="truncate">{scheduleLabel(job.schedule)}</span>
+      <div className="flex min-w-0 items-center gap-2 pl-3.5">
+        <span
+          className="min-w-0 truncate text-[0.6875rem] text-(--ui-text-tertiary)"
+          title={job.schedule && job.schedule !== humanSchedule ? job.schedule : undefined}
+        >
+          {showProfileTag && job.profile ? `@${job.profile} · ` : ''}
+          {humanSchedule}
         </span>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          <span className="whitespace-nowrap text-[0.6875rem] tabular-nums text-(--ui-text-quaternary)">
-            {active && job.next_run_at
-              ? `${nextRunOverdueMs(job) === null ? c.next : c.overdueSince} ${relativeTime(new Date(job.next_run_at).getTime())}`
-              : c.states.paused}
-          </span>
+        <span className="ml-auto shrink-0 whitespace-nowrap text-[0.6875rem] tabular-nums text-(--ui-text-quaternary) group-hover:hidden">
+          {timingText}
+        </span>
+        <div className="ml-auto hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
+          {running ? (
+            <Tip label="Stop">
+              <Button
+                aria-label="Stop"
+                className="size-5 text-destructive hover:text-destructive"
+                disabled={busy}
+                onClick={() => void stopNow()}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <Codicon name="debug-stop" />
+              </Button>
+            </Tip>
+          ) : (
+            <Tip label="Run now">
+              <Button
+                aria-label="Run now"
+                className="size-5"
+                disabled={busy || legacyUnsafe}
+                onClick={() => void runNow()}
+                size="icon-xs"
+                variant="ghost"
+              >
+                <Codicon name="play" />
+              </Button>
+            </Tip>
+          )}
+          <Tip label="Edit">
+            <Button
+              aria-label="Edit"
+              className="size-5"
+              disabled={busy}
+              onClick={() => onEdit?.(job)}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Codicon name="edit" />
+            </Button>
+          </Tip>
           <Tip label={t.common.delete}>
             <Button
               aria-label={t.common.delete}
-              className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              className="size-5 hover:text-destructive"
               disabled={busy}
               onClick={() => act('remove')}
               size="icon-xs"
@@ -602,7 +1295,7 @@ export function RoutineRow({ job, onOpen, owner }: RoutineRowProps) {
         </div>
       </div>
       {legacyUnsafe ? (
-        <div className="rounded-md border border-(--ui-stroke-secondary) px-2 py-1.5 text-[0.65rem] leading-4 text-(--ui-accent)">
+        <div className="ml-3.5 mt-0.5 rounded-md border border-(--ui-stroke-secondary) px-2 py-1 text-[0.65rem] leading-4 text-(--ui-accent)">
           {b.cron.legacyUnsafe}
         </div>
       ) : null}
@@ -1206,28 +1899,22 @@ export function resolveRoutineOwner(
 export function RoutinesPane() {
   const selected = useValue($selectedBot)
   const focusedOwner = focusedRosterOwner(useValue($focusedBotOwner))
-  // Subscribe instead of a bare read: BotsPane owns the roster fetch and
-  // can hydrate (or replace) rows after this pane mounted, so a .get()
-  // snapshot captured while the roster was still empty pinned the pane on
-  // "unavailable" until some unrelated atom happened to re-render it (#94483).
-  // A complete focused owner is still authoritative. If its exact roster row
-  // is absent, fail closed rather than routing cron reads/mutations through a
-  // stale selection or an unscoped profile name.
   const owner = resolveRoutineOwner(useValue($lastRoster), focusedOwner, selected)
   const bot = String(owner?.name || focusedOwner?.name || 'default').trim() || 'default'
   const allMeta = useValue($botMeta)
   const meta = owner ? botRosterMeta(owner, allMeta) : null
   const { shape, color, image } = botAppearance(bot, meta)
-  const { data, error, isLoading, refetch } = useRoutines(owner)
+  const [scopeMode, setScopeMode] = useState<'all' | 'bot'>('bot')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createOwner, setCreateOwner] = useState<RosterRow | null>(null)
+  const [detailJobId, setDetailJobId] = useState<null | string>(null)
+  const [detailEditing, setDetailEditing] = useState(false)
+  const { data: liveCron = [] } = useLiveCronJobs(owner, scopeMode)
+  const hasLiveRunning = liveCron.some(row => jobRunInFlight(row))
+  const { data, error, isLoading, refetch } = useRoutines(owner, hasLiveRunning)
   const b = useBots()
   const { t } = useI18n()
   const c = t.cron
-  const [createOpen, setCreateOpen] = useState(false)
-  const [createOwner, setCreateOwner] = useState<RosterRow | null>(null)
-  // Hold the id, not the record: the 20s poll replaces every job object, and
-  // an open inspector must follow the live row (next run, pause, last error)
-  // instead of freezing the snapshot that was on screen when it opened.
-  const [detailJobId, setDetailJobId] = useState<null | string>(null)
   const createTarget = owner ? routineCreateTarget(createOwner, bot) : null
 
   const openCreate = () => {
@@ -1249,12 +1936,16 @@ export function RoutinesPane() {
     $lastJobs.set(view.live)
   }
 
-  const jobs = view.jobs
+  const liveById = new Map(liveCron.map(item => [item.id, item]))
+  const jobs: RoutineJob[] =
+    scopeMode === 'all' && liveCron.length > 0
+      ? liveCron.map(cronJobToRoutine)
+      : view.jobs.map(job => mergeRoutineWithLive(job, liveById.get(job.job_id)))
+
+  const runningCount = jobs.filter(job => isRoutineRunning(job)).length
   const detailJob = detailJobId ? jobs.find(job => job.job_id === detailJobId) || null : null
-
   const staleNotice = error && !view.live && view.all.length ? b.cron.staleNotice : null
-
-  const filterHint = routineFilterHint(view.all, jobs)
+  const filterHint = scopeMode === 'bot' ? routineFilterHint(view.all, view.jobs) : null
 
   return (
     <div className="flex h-full flex-col">
@@ -1266,18 +1957,28 @@ export function RoutinesPane() {
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-baseline gap-1.5 truncate">
             <div className="truncate text-xs font-semibold">
-              {displayName(
-                {
-                  name: bot
-                },
-                meta
-              )}
+              {scopeMode === 'all'
+                ? 'All bots'
+                : displayName(
+                    {
+                      name: bot
+                    },
+                    meta
+                  )}
             </div>
-            {showsHandle(bot, meta, owner) ? (
+            {scopeMode === 'bot' && showsHandle(bot, meta, owner) ? (
               <span className="shrink-0 font-mono text-[0.65rem] text-(--ui-text-quaternary)">{`@${botHandle(bot, owner)}`}</span>
             ) : null}
           </div>
-          <div className="text-[0.65rem] uppercase tracking-wider text-(--ui-text-quaternary)">{c.title}</div>
+          <div className="flex items-center gap-1.5 text-[0.65rem] uppercase tracking-wider text-(--ui-text-quaternary)">
+            <span>{c.title}</span>
+            {runningCount > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-(--ui-success)/15 px-1.5 py-px text-[0.575rem] font-semibold normal-case tracking-normal text-(--ui-success)">
+                <span className="size-1 rounded-full bg-current animate-pulse" />
+                {runningCount} running
+              </span>
+            ) : null}
+          </div>
         </div>
         <Tip label={c.newCron}>
           <Button aria-label={c.newCron} onClick={openCreate} size="icon-xs" variant="ghost">
@@ -1285,17 +1986,43 @@ export function RoutinesPane() {
           </Button>
         </Tip>
       </div>
+      <div className="flex items-center gap-1 px-3 pb-2">
+        <button
+          className={cn(
+            'rounded-md px-2 py-0.5 text-[0.6875rem] transition-colors',
+            scopeMode === 'bot'
+              ? 'bg-(--ui-control-hover-background) font-medium text-foreground'
+              : 'text-(--ui-text-tertiary) hover:text-foreground'
+          )}
+          onClick={() => setScopeMode('bot')}
+          type="button"
+        >
+          This bot
+        </button>
+        <button
+          className={cn(
+            'rounded-md px-2 py-0.5 text-[0.6875rem] transition-colors',
+            scopeMode === 'all'
+              ? 'bg-(--ui-control-hover-background) font-medium text-foreground'
+              : 'text-(--ui-text-tertiary) hover:text-foreground'
+          )}
+          onClick={() => setScopeMode('all')}
+          type="button"
+        >
+          All bots
+        </button>
+      </div>
       <div className="mx-3 border-t border-(--ui-stroke-secondary)" />
       {staleNotice ? (
         <div className="mx-3 mt-2 rounded-md bg-(--chrome-action-hover) px-2 py-1.5 text-[0.6875rem] text-(--ui-text-tertiary)">
           {staleNotice}
         </div>
       ) : null}
-      {isLoading && !view.all.length ? (
+      {isLoading && !view.all.length && !liveCron.length ? (
         <div className="flex flex-1 items-center justify-center">
           <GlyphSpinner className="text-(--ui-text-tertiary)" spinner="breathe" />
         </div>
-      ) : error && !view.all.length ? (
+      ) : error && !view.all.length && !liveCron.length ? (
         <PanelEmpty
           action={
             <Button onClick={() => void refetch()} size="sm" variant="secondary">
@@ -1307,8 +2034,6 @@ export function RoutinesPane() {
           title={c.failedLoad}
         />
       ) : jobs.length === 0 ? (
-        // `filterHint` is the informative case (jobs exist on the profile but
-        // none are tagged for this bot), so it wins the description slot.
         <PanelEmpty
           action={
             <Button onClick={openCreate} size="sm">
@@ -1321,21 +2046,38 @@ export function RoutinesPane() {
         />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="grid gap-1.5 px-2.5 py-2">
+          <div className="flex flex-col py-1">
             {jobs.map(job => (
-              <RoutineRow job={job} key={job.job_id} onOpen={opened => setDetailJobId(opened.job_id)} owner={owner} />
+              <RoutineRow
+                job={job}
+                key={`${job.profile || bot}::${job.job_id}`}
+                onEdit={opened => {
+                  setDetailEditing(true)
+                  setDetailJobId(opened.job_id)
+                }}
+                onOpen={opened => {
+                  setDetailEditing(false)
+                  setDetailJobId(opened.job_id)
+                }}
+                owner={owner}
+                showProfileTag={scopeMode === 'all'}
+              />
             ))}
           </div>
         </div>
       )}
-      <RoutineDetailDialog job={detailJob} onClose={() => setDetailJobId(null)} open={Boolean(detailJob)} />
+      <RoutineDetailDialog
+        initialEditing={detailEditing}
+        job={detailJob}
+        onClose={() => {
+          setDetailJobId(null)
+          setDetailEditing(false)
+        }}
+        open={Boolean(detailJob)}
+        owner={detailJob?.profile || owner}
+      />
       <CreateRoutineDialog
-        // Non-null past the `!owner` early return above: `routineCreateTarget`
-        // falls back to the active profile name.
         bot={createTarget!}
-        // TODO(bot-mode-types): `createTarget` is a roster row whenever a create
-        // owner is set, so this key stringifies to "[object Object]" instead of
-        // identifying the target bot. Cast to keep the as-written behavior.
         key={createTarget as string}
         onClose={() => {
           setCreateOpen(false)

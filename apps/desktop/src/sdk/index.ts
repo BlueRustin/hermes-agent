@@ -1446,6 +1446,19 @@ export type { ViewportRect } from './viewport'
  *  registered gateway — probe `CapabilitiesView.supportsFixedConnection` first;
  *  builds without it would route the pin to the ACTIVE gateway. Bot Mode's
  *  Advanced section is the reference consumer. */
+export {
+  cancelCronJobRun,
+  type CronOwnerScope,
+  deleteCronJob,
+  getCronJobRuns,
+  getCronJobs,
+  getCronJobsForOwner,
+  getOwnerCronDeliveryTargets,
+  pauseCronJob,
+  resumeCronJob,
+  triggerCronJob,
+  updateCronJob
+} from '@/api/cron'
 export { CapabilitiesView } from '@/app/capabilities'
 /** THE Connectors tab core Capabilities renders — managed apps, the user's
  *  own MCP servers, plugin servers and the catalog, with per-server enable,
@@ -1518,7 +1531,8 @@ export { WorkspacePageHeaderControl } from '@/app/contrib/workspace-page-header'
  *  sits past the scheduler grace and the job is expected to fire. Every surface
  *  that prints a next run switches its label on this (`t.cron.next` →
  *  `t.cron.overdueSince`) so a dead scheduler never reads as "Next: 7 hr ago". */
-export { nextRunOverdueMs } from '@/app/cron/job-state'
+export { jobDeliveryFailed, jobLastRunFailed, jobState, nextRunOverdueMs, STATE_DOT } from '@/app/cron/job-state'
+export { jobLastCancelReason, jobRunInFlight } from '@/app/cron/run-control'
 
 /** Master-detail components for pane content; the overlay-bound Panel root is deliberately private. */
 export {
@@ -1919,6 +1933,7 @@ export { requestTheme } from '@/themes/request'
 export { retintTheme, themeHue } from '@/themes/retint'
 export type { DesktopTheme, DesktopThemeColors } from '@/themes/types'
 export { THEMES_AREA } from '@/themes/user-themes'
+export type { CronDeliveryTarget, CronJob, CronJobUpdates } from '@/types/cron'
 export type { StatusResponse } from '@/types/hermes'
 /** Public SDK name for the shared gateway wire event; kept stable for plugins. */
 export type { GatewayEvent as RpcEvent } from '@hermes/shared'

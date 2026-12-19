@@ -61,6 +61,17 @@ export function getCronJobs(profile?: string): Promise<CronJob[]> {
   })
 }
 
+/** Owner-scoped cron listing so Bot Mode always reads the selected bot's backend/profile. */
+export function getCronJobsForOwner(profile?: string, scope?: CronOwnerScope): Promise<CronJob[]> {
+  const suffix = profile ? `?profile=${encodeURIComponent(profile)}` : ''
+
+  return hermesApi<CronJob[]>({
+    ...cronScoped(scope),
+    path: `/api/cron/jobs${suffix}`,
+    timeoutMs: STARTUP_REQUEST_TIMEOUT_MS
+  })
+}
+
 export function getCronJob(jobId: string): Promise<CronJob> {
   return hermesApi<CronJob>({
     ...profileScoped(),

@@ -336,23 +336,39 @@ export interface GroupActivityEvent {
  * error into three separate fields. Reusing the core interface here would
  * typecheck against fields that never arrive.
  */
+export interface RoutineJobExecution {
+  claimed_at?: null | string
+  delivery_outcome?: null | string
+  error?: null | string
+  id: string
+  status: string
+}
+
 export interface RoutineJob {
   deliver?: string
   enabled?: boolean
+  failure_streak?: number
   job_id: string
   last_delivery_error?: string
+  last_error?: null | string
   last_fire_error?: string
   last_run_at?: string
+  last_run_silent?: boolean | null
   last_status?: string
+  latest_execution?: RoutineJobExecution | null
+  live_execution?: RoutineJobExecution | null
   model?: string
   /** Prefixed `[bot:<slug>]` so the job can be scoped back to its bot. */
   name?: string
   next_run_at?: string
   paused_reason?: string
+  profile?: string
   prompt?: string
   prompt_preview?: string
   repeat?: number | string
+  repeat_times?: null | number
   schedule?: string
+  schedule_display?: null | string
   state?: string
   workdir?: string
 }
