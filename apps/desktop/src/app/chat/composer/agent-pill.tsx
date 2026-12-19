@@ -16,17 +16,9 @@ import { Tip } from '@/components/ui/tooltip'
 import { Check, ChevronDown, Settings } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { $activeConnectionId } from '@/store/connections'
-import {
-  $activeGatewayProfile,
-  $newChatProfile,
-  $profileColors,
-  $profiles,
-  newSessionInProfile,
-  normalizeProfileKey
-} from '@/store/profile'
-import { $sessions } from '@/store/session'
+import { $profileColors, $profiles, newSessionInProfile, normalizeProfileKey } from '@/store/profile'
 
-import { BotFaceSvg, resolveBotIdentity } from '../bot-identity'
+import { BotFaceSvg, resolveBotIdentity, useResolvedSessionBotIdentity } from '../bot-identity'
 
 export interface ComposerAgentPillProps {
   disabled?: boolean
@@ -59,27 +51,20 @@ function AgentSettingsMenuItem({
 
 /**
  * In-composer bot identity pill + 1-click switcher when multiple bots exist.
- * Replaces transcript-overlapping floating pills and lets `Ctrl+N` drafts pick a bot inline.
+ * Resolves canonical bot chats, tiles, listed sessions, and drafts accurately.
  */
 export function ComposerAgentPill({ disabled = false, profile, sessionId }: ComposerAgentPillProps) {
   const inRouter = useInRouterContext()
   const profiles = useStore($profiles)
   const colors = useStore($profileColors)
-  const draftProfile = useStore($newChatProfile)
-  const activeGatewayProfile = useStore($activeGatewayProfile)
-  const sessions = useStore($sessions)
   const connectionId = useStore($activeConnectionId)
+  const active = useResolvedSessionBotIdentity({ profile, sessionId })
   const [open, setOpen] = useState(false)
 
   if (profiles.length <= 1) {
     return null
   }
 
-  const storedProfile = sessionId ? sessions.find(item => item.id === sessionId)?.profile : undefined
-  const effectiveProfile = sessionId
-    ? profile || storedProfile || 'default'
-    : profile || draftProfile || activeGatewayProfile || 'default'
-  const active = resolveBotIdentity(effectiveProfile, profiles, colors)
   const isDraft = !sessionId
 
   return (
@@ -97,7 +82,7 @@ export function ComposerAgentPill({ disabled = false, profile, sessionId }: Comp
             type="button"
             variant="ghost"
           >
-            <BotFaceSvg identity={active} size={16} />
+            <BotFaceSvg identity={active} size={15} />
             <span className="max-w-28 truncate">{active.title}</span>
             <ChevronDown className="size-2.5 shrink-0 opacity-45" />
           </Button>

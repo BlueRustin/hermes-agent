@@ -1,8 +1,12 @@
 import { useStore } from '@nanostores/react'
 
+import { sessionTabScope } from '@/components/chat-agent-tab'
+import { useChatHeaderIdentity } from '@/components/chat-header-identity-slot'
 import { Tip } from '@/components/ui/tooltip'
 import { resolveProfileColor } from '@/lib/profile-color'
+import { useStoreSelector } from '@/lib/use-session-slice'
 import {
+  $activeGatewayProfile,
   $newChatProfile,
   $profileColors,
   $profiles,
@@ -10,7 +14,14 @@ import {
   normalizeProfileKey,
   profileLabel
 } from '@/store/profile'
-import { $sessions } from '@/store/session'
+import {
+  $sessionOwnerHintsVersion,
+  $sessions,
+  getSessionOwnerHints,
+  sessionMatchesStoredId
+} from '@/store/session'
+import { $sessionDotStateById } from '@/store/session-dot-state'
+import { $botChatScopes, $sessionTiles } from '@/store/session-states'
 import type { ProfileInfo, SessionInfo } from '@/types/hermes'
 
 import { SessionStatusDot } from './session-status-dot'
@@ -29,6 +40,18 @@ interface BotsUiMeta {
   shape?: string
 }
 
+function parseScopeOwnerProfile(ownerKey: null | string | undefined): string | undefined {
+  const raw = (ownerKey ?? '').trim()
+
+  if (!raw) {
+    return undefined
+  }
+
+  const idx = raw.lastIndexOf('::')
+
+  return idx >= 0 ? raw.slice(idx + 2).trim() || undefined : raw
+}
+
 /** Resolve a profile's display name, color, and Bloub shape from `$profiles` + `$profileColors`. */
 export function resolveBotIdentity(
   profile: null | string | undefined,
@@ -40,7 +63,10 @@ export function resolveBotIdentity(
   const match = profiles.find(item => normalizeProfileKey(item.name) === key)
   const rawMeta = (match as (ProfileInfo & { ui_meta?: Record<string, unknown> }) | undefined)?.ui_meta?.['hermes-bots']
   const meta = rawMeta && typeof rawMeta === 'object' ? (rawMeta as BotsUiMeta) : undefined
-  const title = (meta?.title ?? '').trim() || (match ? profileLabel(match) : defaultAgentDisplayName(key))
+  const title =
+    (meta?.title ?? '').trim() ||
+    (match?.bot_title ?? '').trim() ||
+    (match ? profileLabel(match) : defaultAgentDisplayName(key))
   const color =
     (meta?.color ?? '').trim() ||
     resolveProfileColor(key, colors) ||
@@ -55,6 +81,56 @@ export function useResolvedBotIdentity(profile: null | string | undefined): Reso
   const colors = useStore($profileColors)
 
   return resolveBotIdentity(profile, profiles, colors)
+}
+
+/**
+ * Authoritative owning bot for any session (`canonical bot chat`, `tile`,
+ * `sidebar row`, or unsaved draft) using plugin identity, owner hints,
+ * bot-chat scopes, and stored rows before falling back to window defaults.
+ */
+export function useResolvedSessionBotIdentity({
+  fallbackProfile,
+  profile,
+  session,
+  sessionId
+}: {
+  fallbackProfile?: null | string
+  profile?: null | string
+  session?: null | SessionInfo
+  sessionId?: null | string
+}): ResolvedBotIdentity {
+  const profiles = useStore($profiles)
+  const colors = useStore($profileColors)
+  const draftProfile = useStore($newChatProfile)
+  const activeGatewayProfile = useStore($activeGatewayProfile)
+  const sessions = useStore($sessions)
+  const tiles = useStore($sessionTiles)
+  const botChatScopes = useStore($botChatScopes)
+  useStore($sessionOwnerHintsVersion)
+  const headerIdentity = useChatHeaderIdentity({ sessionId: sessionId || '', title: '' })
+
+  let targetProfile: null | string | undefined
+
+  if (sessionId) {
+    const hints = getSessionOwnerHints(sessionId)
+    const hintProfile = hints.length === 1 ? hints[0].profile : undefined
+    const scope = sessionTabScope(sessionId, tiles, botChatScopes)
+    const scopeProfile = parseScopeOwnerProfile(scope?.workspaceOwnerKey)
+    const rowProfile = session?.profile ?? sessions.find(item => sessionMatchesStoredId(item, sessionId))?.profile
+
+    targetProfile =
+      headerIdentity?.profile ||
+      hintProfile ||
+      scopeProfile ||
+      rowProfile ||
+      fallbackProfile ||
+      profile ||
+      'default'
+  } else {
+    targetProfile = profile || fallbackProfile || draftProfile || activeGatewayProfile || 'default'
+  }
+
+  return resolveBotIdentity(targetProfile, profiles, colors)
 }
 
 /**
@@ -84,7 +160,7 @@ export function BotFaceSvg({
   )
 }
 
-/** Tab leading indicator: preserves status dot and adds a compact bot color pip when multi-profile. */
+/** Single-dot tab indicator: shows bot color for quiet named-bot tabs, or live status dot otherwise. */
 export function ClassicTabAgentLead({
   fallbackProfile,
   session,
@@ -95,19 +171,14 @@ export function ClassicTabAgentLead({
   storedSessionId?: null | string
 }) {
   const profiles = useStore($profiles)
-  const colors = useStore($profileColors)
-  const draftProfile = useStore($newChatProfile)
-  const sessions = useStore($sessions)
-  const storedProfile = storedSessionId ? sessions.find(item => item.id === storedSessionId)?.profile : undefined
-  const targetProfile = storedSessionId
-    ? session?.profile ?? storedProfile ?? fallbackProfile ?? 'default'
-    : fallbackProfile ?? draftProfile ?? 'default'
-  const identity = resolveBotIdentity(targetProfile, profiles, colors)
+  const identity = useResolvedSessionBotIdentity({ fallbackProfile, session, sessionId: storedSessionId })
+  const dotState = useStoreSelector($sessionDotStateById, states =>
+    storedSessionId ? (states[storedSessionId] ?? 'idle') : 'draft'
+  )
 
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1" data-slot="classic-tab-lead">
-      <SessionStatusDot session={session} storedSessionId={storedSessionId ?? null} />
-      {profiles.length > 1 && !identity.isDefault && (
+  if (profiles.length > 1 && !identity.isDefault && (dotState === 'idle' || dotState === 'draft')) {
+    return (
+      <span className="inline-flex shrink-0 items-center" data-slot="classic-tab-lead">
         <Tip label={identity.title}>
           <span
             aria-label={identity.title}
@@ -116,7 +187,13 @@ export function ClassicTabAgentLead({
             style={{ backgroundColor: identity.color ?? '#a1a1aa' }}
           />
         </Tip>
-      )}
+      </span>
+    )
+  }
+
+  return (
+    <span className="inline-flex shrink-0 items-center" data-slot="classic-tab-lead">
+      <SessionStatusDot session={session} storedSessionId={storedSessionId ?? null} />
     </span>
   )
 }
