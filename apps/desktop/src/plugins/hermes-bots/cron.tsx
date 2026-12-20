@@ -489,7 +489,8 @@ function ordinalDay(day: number): string {
  *  `scheduleLabel()` unchanged for the legacy detail-table contract. */
 export function displayScheduleLabel(schedule: string | undefined, scheduleDisplay?: null | string): string {
   const raw = String(schedule || '').trim()
-  const cronMatch = /^(\*|\d+|\*\/\d+)\s+(\*|\d+|\*\/\d+)\s+(\*|\d+)\s+(\*|\d+)\s+(\*|[0-7]|1-5)$/.exec(raw)
+  const cronMatch =
+    /^(\*|\d+|\*\/\d+)\s+(\*|\d+(?:,\d+)*|\*\/\d+)\s+(\*|\d+)\s+(\*|\d+)\s+(\*|[0-7](?:,[0-7])*|1-5)$/.exec(raw)
 
   if (cronMatch) {
     const [, min, hr, dom, mon, dow] = cronMatch
@@ -502,23 +503,34 @@ export function displayScheduleLabel(schedule: string | undefined, scheduleDispl
       return `Every ${hr.slice(2)} hr`
     }
 
-    if (/^\d+$/.test(min) && /^\d+$/.test(hr) && mon === '*') {
-      const clock = formatClock(Number(hr), Number(min))
+    if (/^\d+$/.test(min) && /^\d+(?:,\d+)*$/.test(hr) && mon === '*') {
+      const clocks = hr
+        .split(',')
+        .map(h => formatClock(Number(h), Number(min)))
+        .join(', ')
 
       if (dom === '*' && dow === '*') {
-        return `Daily · ${clock}`
+        return `Daily · ${clocks}`
       }
 
       if (dom === '*' && dow === '1-5') {
-        return `Weekdays · ${clock}`
+        return `Weekdays · ${clocks}`
       }
 
-      if (dom === '*' && SHORT_WEEKDAYS[dow]) {
-        return `${SHORT_WEEKDAYS[dow]} · ${clock}`
+      if (dom === '*' && /^\d+(?:,\d+)*$/.test(dow)) {
+        const dayNames = dow
+          .split(',')
+          .map(d => SHORT_WEEKDAYS[d])
+          .filter(Boolean)
+          .join(', ')
+
+        if (dayNames) {
+          return `${dayNames} · ${clocks}`
+        }
       }
 
       if (/^\d+$/.test(dom) && dow === '*') {
-        return `${ordinalDay(Number(dom))} · ${clock}`
+        return `${ordinalDay(Number(dom))} · ${clocks}`
       }
     }
   }
@@ -1955,8 +1967,8 @@ export function RoutinesPane() {
       <div className="flex items-center gap-2 px-3 pt-3 pb-2">
         <BotBadge color={avatarColor(color, bot)} image={image} name={bot} shape={shape} size={22} />
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-baseline gap-1.5 truncate">
-            <div className="truncate text-xs font-semibold">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <div className="min-w-0 truncate text-xs font-semibold">
               {scopeMode === 'all'
                 ? 'All bots'
                 : displayName(
@@ -1966,17 +1978,20 @@ export function RoutinesPane() {
                     meta
                   )}
             </div>
-            {scopeMode === 'bot' && showsHandle(bot, meta, owner) ? (
-              <span className="shrink-0 font-mono text-[0.65rem] text-(--ui-text-quaternary)">{`@${botHandle(bot, owner)}`}</span>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1.5 text-[0.65rem] uppercase tracking-wider text-(--ui-text-quaternary)">
-            <span>{c.title}</span>
             {runningCount > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-(--ui-success)/15 px-1.5 py-px text-[0.575rem] font-semibold normal-case tracking-normal text-(--ui-success)">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-(--ui-success)/15 px-1.5 py-px text-[0.575rem] font-semibold text-(--ui-success)">
                 <span className="size-1 rounded-full bg-current animate-pulse" />
                 {runningCount} running
               </span>
+            ) : null}
+          </div>
+          <div
+            className="truncate text-[0.65rem] text-(--ui-text-quaternary)"
+            title={scopeMode === 'bot' && showsHandle(bot, meta, owner) ? `@${botHandle(bot, owner)}` : undefined}
+          >
+            <span className="uppercase tracking-wider">{c.title}</span>
+            {scopeMode === 'bot' && showsHandle(bot, meta, owner) ? (
+              <span className="ml-1 font-mono text-[0.6rem] opacity-75">{`· @${botHandle(bot, owner)}`}</span>
             ) : null}
           </div>
         </div>

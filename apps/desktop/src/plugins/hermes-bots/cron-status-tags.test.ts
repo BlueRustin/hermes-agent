@@ -20,6 +20,8 @@ describe('displayScheduleLabel', () => {
     expect(displayScheduleLabel('0 9 * * 1-5')).toMatch(/^Weekdays · 9:00/i)
     expect(displayScheduleLabel('*/15 * * * *')).toBe('Every 15 min')
     expect(displayScheduleLabel('0 */2 * * *')).toBe('Every 2 hr')
+    expect(displayScheduleLabel('0 13,19 * * *')).toMatch(/^Daily · (1:00|13:00).*, (7:00|19:00)/i)
+    expect(displayScheduleLabel('30 9 * * 1,3,5')).toMatch(/^Mon, Wed, Fri · 9:30/i)
   })
 
   it('falls back cleanly for interval and custom strings', () => {
