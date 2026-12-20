@@ -622,6 +622,54 @@ export function isRoutineRunning(job: RoutineJob, localRunning = false): boolean
   return localRunning || jobRunInFlight(job)
 }
 
+function routineSortRank(job: RoutineJob): number {
+  if (isRoutineRunning(job)) {
+    return 0
+  }
+
+  const paused = job.enabled === false || job.state === 'paused'
+
+  if (!paused && nextRunOverdueMs(job) !== null) {
+    return 1
+  }
+
+  if (jobLastRunFailed(job) || Boolean(job.last_fire_error) || jobDeliveryFailed(job)) {
+    return 2
+  }
+
+  if (!paused) {
+    return 3
+  }
+
+  return 4
+}
+
+/** Sort routines so Running, Overdue, and Failed surface first, then soonest upcoming, then paused. */
+export function sortRoutineJobs(jobs: RoutineJob[]): RoutineJob[] {
+  return [...jobs].sort((a, b) => {
+    const rankDiff = routineSortRank(a) - routineSortRank(b)
+
+    if (rankDiff !== 0) {
+      return rankDiff
+    }
+
+    const aNext = a.next_run_at ? Date.parse(a.next_run_at) : Number.NaN
+    const bNext = b.next_run_at ? Date.parse(b.next_run_at) : Number.NaN
+    const aValid = Number.isFinite(aNext)
+    const bValid = Number.isFinite(bNext)
+
+    if (aValid && bValid && aNext !== bNext) {
+      return aNext - bNext
+    }
+
+    if (aValid !== bValid) {
+      return aValid ? -1 : 1
+    }
+
+    return (a.name || a.job_id).localeCompare(b.name || b.job_id)
+  })
+}
+
 /** Single minimal status pill following official Hermes cron priority.
  *  Returns null for healthy, scheduled jobs so idle rows stay uncluttered. */
 export function routineStatusTag(job: RoutineJob, localRunning = false): null | RoutineStatusTag {
@@ -1243,11 +1291,22 @@ export function RoutineRow({ job, onEdit, onOpen, owner, showProfileTag = false 
       </div>
       <div className="flex min-w-0 items-center gap-2 pl-3.5">
         <span
-          className="min-w-0 truncate text-[0.6875rem] text-(--ui-text-tertiary)"
+          className="inline-flex min-w-0 items-center gap-1 truncate text-[0.6875rem] text-(--ui-text-tertiary)"
           title={job.schedule && job.schedule !== humanSchedule ? job.schedule : undefined}
         >
-          {showProfileTag && job.profile ? `@${job.profile} · ` : ''}
-          {humanSchedule}
+          {showProfileTag && job.profile ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-(--ui-text-quaternary)">
+              <span
+                aria-hidden
+                className="size-1.5 rounded-full"
+                style={{
+                  backgroundColor: avatarColor(botRosterMeta({ name: job.profile }, $botMeta.get())?.color ?? null, job.profile)
+                }}
+              />
+              <span>{`@${job.profile} ·`}</span>
+            </span>
+          ) : null}
+          <span className="truncate">{humanSchedule}</span>
         </span>
         <span className="ml-auto shrink-0 whitespace-nowrap text-[0.6875rem] tabular-nums text-(--ui-text-quaternary) group-hover:hidden">
           {timingText}
@@ -1949,10 +2008,11 @@ export function RoutinesPane() {
   }
 
   const liveById = new Map(liveCron.map(item => [item.id, item]))
-  const jobs: RoutineJob[] =
+  const rawJobs: RoutineJob[] =
     scopeMode === 'all' && liveCron.length > 0
       ? liveCron.map(cronJobToRoutine)
       : view.jobs.map(job => mergeRoutineWithLive(job, liveById.get(job.job_id)))
+  const jobs: RoutineJob[] = sortRoutineJobs(rawJobs)
 
   const runningCount = jobs.filter(job => isRoutineRunning(job)).length
   const detailJob = detailJobId ? jobs.find(job => job.job_id === detailJobId) || null : null

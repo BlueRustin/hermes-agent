@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { displayScheduleLabel, routineStatusTag } from './cron'
+import { displayScheduleLabel, routineStatusTag, sortRoutineJobs } from './cron'
 import type { RoutineJob } from './types'
 
 const baseJob: RoutineJob = {
@@ -75,5 +75,21 @@ describe('routineStatusTag', () => {
       label: 'Silent',
       tone: 'muted'
     })
+  })
+})
+
+describe('sortRoutineJobs', () => {
+  it('orders Running, Overdue, Failed, soonest upcoming, then Paused', () => {
+    const now = Date.now()
+    const jobs: RoutineJob[] = [
+      { ...baseJob, job_id: 'paused', enabled: false, state: 'paused' },
+      { ...baseJob, job_id: 'later', next_run_at: new Date(now + 4 * 3600_000).toISOString() },
+      { ...baseJob, job_id: 'failed', latest_execution: { id: 'f1', status: 'failed' } },
+      { ...baseJob, job_id: 'soon', next_run_at: new Date(now + 30 * 60_000).toISOString() },
+      { ...baseJob, job_id: 'overdue', next_run_at: new Date(now - 2 * 3600_000).toISOString() },
+      { ...baseJob, job_id: 'running', live_execution: { id: 'r1', status: 'running' } }
+    ]
+
+    expect(sortRoutineJobs(jobs).map(j => j.job_id)).toEqual(['running', 'overdue', 'failed', 'soon', 'later', 'paused'])
   })
 })
